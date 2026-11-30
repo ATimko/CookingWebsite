@@ -8,6 +8,23 @@ function createRecipeId() {
 	return `user-${uuid || `${Date.now()}-${Math.random().toString(16).slice(2)}`}`;
 }
 
+export function appendImportedRecipes(existingRecipes, importedRecipes) {
+	const recipeIds = new Set(existingRecipes.map((recipe) => recipe.id));
+	const recipesToAdd = importedRecipes.map((recipe) => {
+		if (!recipeIds.has(recipe.id)) {
+			recipeIds.add(recipe.id);
+			return recipe;
+		}
+
+		let id = createRecipeId();
+		while (recipeIds.has(id)) id = createRecipeId();
+		recipeIds.add(id);
+		return { ...recipe, id };
+	});
+
+	return [...existingRecipes, ...recipesToAdd];
+}
+
 function normalizeWebUrl(value, label) {
 	const candidate = typeof value === 'string' ? value.trim() : '';
 	if (!candidate) return '';

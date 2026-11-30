@@ -10,7 +10,7 @@
 		"dev:host": "vite --host",
 		"build": "vite build",
 		"preview": "vite preview",
-		"test:recipes": "node --test scripts/recipe-parser-server.test.js src/utils/recipeFiles.test.js",
+		"test:recipes": "node --test scripts/recipe-parser-server.test.js src/utils/recipeFiles.test.js src/utils/recipeDisplay.test.js src/utils/noteFiles.test.js",
 		"lint": "eslint src/**/*.{js,jsx,ts,tsx,json}",
 		"lint:fix": "eslint --fix --ext .js,.jsx .",
 		"format": "prettier --write .",

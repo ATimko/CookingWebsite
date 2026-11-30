@@ -24,8 +24,11 @@ import {
 } from 'lucide-react';
 
 import RecipeLibrary from './RecipeLibrary';
+import NoteLibrary from './NoteLibrary';
 import TranslateControl from './TranslateControl';
-import { getRecipeImageSrc, parseRecipeFile } from '../../utils/recipeFiles';
+import { appendImportedRecipes, getRecipeImageSrc, parseRecipeFile } from '../../utils/recipeFiles';
+import { formatIngredient, stripIngredientMeasurement } from '../../utils/recipeDisplay';
+import { appendImportedNotes } from '../../utils/noteFiles';
 import './recipes.css';
 
 const RECIPES = [
@@ -231,13 +234,8 @@ const CATEGORIES = ['Everything', 'Weeknight', 'Plant-based', 'One-pot', 'Quick 
 const INGREDIENTS = ['tomato', 'spinach', 'lemon', 'chickpeas', 'butter', 'avocado', 'garlic'];
 const STORE_KEY = 'gather-kitchen-preferences';
 const USER_RECIPE_STORE_KEY = 'gather-user-recipes';
+const USER_NOTE_STORE_KEY = 'gather-user-notes';
 const RECIPES_PER_PAGE = 9;
-const MEASUREMENT_NUMBER = String.raw`(?:\d+\s+\d+\/\d+|\d+(?:\.\d+)?(?:\/\d+)?|\d+\/\d+|[¼½¾⅓⅔⅛⅜⅝⅞])`;
-const MEASUREMENT_UNIT = String.raw`(?:cups?|c|tbsp(?:s)?|tablespoons?|tsp(?:s)?|teaspoons?|ozs?|ounces?|lbs?|pounds?|grams?|gs?|kgs?|mls?|liters?|litres?|ls?|fluid\s+ounces?|pints?|quarts?|gals?|cloves?|slices?|pieces?|large|medium|small|handfuls?|pinch(?:es)?|dash(?:es)?|cans?|packages?|bunch(?:es)?|sticks?|sprigs?|heads?|stalks?|sheets?|leaves?|drops?|tins?|jars?)`;
-const MEASUREMENT_PREFIX = new RegExp(
-	`^\\s*((?:about\\s+)?${MEASUREMENT_NUMBER}(?:\\s*(?:[-–]|to)\\s*${MEASUREMENT_NUMBER})?(?:\\s+${MEASUREMENT_UNIT}\\b)?(?:\\s*\\([^)]*\\))?)(?:\\s+of)?\\s+(.+)$`,
-	'i',
-);
 const IMAGE_FALLBACK =
 	'https://images.unsplash.com/photo-1490645935967-10de6ba17061?auto=format&fit=crop&w=1100&q=85';
 
@@ -259,6 +257,24 @@ function readUserRecipes() {
 		return Array.isArray(parsed) && !parsed.length ? [] : parseRecipeFile(saved);
 	} catch (error) {
 		console.error('Unable to load saved personal recipes.', error);
+		return [];
+	}
+}
+
+function readUserNotes() {
+	try {
+		const saved = window.localStorage.getItem(USER_NOTE_STORE_KEY);
+		if (!saved) return [];
+		const parsed = JSON.parse(saved);
+		if (!Array.isArray(parsed)) throw new Error('Saved notes must be a JSON array.');
+		return parsed.map((note) => {
+			if (!note || typeof note.id !== 'string' || typeof note.title !== 'string' || typeof note.content !== 'string') {
+				throw new Error('Every saved note must include an ID, title, and description.');
+			}
+			return note;
+		});
+	} catch (error) {
+		console.error('Unable to load saved notes.', error);
 		return [];
 	}
 }
@@ -289,6 +305,7 @@ function RecipeHome() {
 	const settingsPopoverRef = useRef(null);
 	const [openRecipes, setOpenRecipes] = useState([]);
 	const [userRecipes, setUserRecipes] = useState(readUserRecipes);
+	const [userNotes, setUserNotes] = useState(readUserNotes);
 
 	useEffect(() => {
 		if (!showSettings) return undefined;
@@ -437,7 +454,7 @@ function RecipeHome() {
 			setShowHelp(true);
 			return;
 		}
-		const target = page === 'Home' ? 'top' : page === 'About' ? 'about' : page === 'My recipes' ? 'my-recipes' : 'discover';
+		const target = page === 'Home' ? 'top' : page === 'About' ? 'about' : page === 'My recipes' ? 'my-recipes' : page === 'Notepad' ? 'notepad' : 'discover';
 		setNavigationRequest({ id: ++navigationRequestId.current, target });
 	};
 
@@ -461,14 +478,32 @@ function RecipeHome() {
 		setUserRecipes(nextRecipes);
 	};
 
+	const persistUserNotes = (nextNotes) => {
+		window.localStorage.setItem(USER_NOTE_STORE_KEY, JSON.stringify(nextNotes));
+		setUserNotes(nextNotes);
+	};
+
 	const saveUserRecipe = (recipe) => {
 		persistUserRecipes([...userRecipes.filter((item) => item.id !== recipe.id), recipe]);
 	};
 
 	const importUserRecipes = (importedRecipes) => {
-		const recipesById = new Map(userRecipes.map((recipe) => [recipe.id, recipe]));
-		importedRecipes.forEach((recipe) => recipesById.set(recipe.id, recipe));
-		persistUserRecipes([...recipesById.values()]);
+		persistUserRecipes(appendImportedRecipes(userRecipes, importedRecipes));
+	};
+
+	const saveUserNote = (note) => {
+		const nextNotes = userNotes.some((savedNote) => savedNote.id === note.id)
+			? userNotes.map((savedNote) => (savedNote.id === note.id ? note : savedNote))
+			: [...userNotes, note];
+		persistUserNotes(nextNotes);
+	};
+
+	const importUserNotes = (importedNotes) => {
+		persistUserNotes(appendImportedNotes(userNotes, importedNotes));
+	};
+
+	const deleteUserNote = (noteId) => {
+		persistUserNotes(userNotes.filter((note) => note.id !== noteId));
 	};
 
 	const deleteUserRecipe = (recipeId) => {
@@ -524,7 +559,7 @@ function RecipeHome() {
 					<span>grassy<span className="brand-period">.</span></span>
 				</a>
 				<nav className={`main-nav ${showMobileNav ? 'is-mobile-open' : ''}`} aria-label="Main navigation">
-					{['Home', 'Discover', 'Favorites', 'My recipes', 'About'].map((page) => (
+					{['Home', 'Discover', 'Favorites', 'My recipes', 'Notepad', 'About'].map((page) => (
 						<button
 							className={`nav-link ${activePage === page ? 'is-active' : ''}`}
 							key={page}
@@ -576,6 +611,9 @@ function RecipeHome() {
 						onDelete={deleteUserRecipe}
 						onImport={importUserRecipes}
 						onView={setSelectedRecipe}
+						showMeasurements={preferences.showMeasurements !== false}
+						formatIngredient={formatIngredient}
+						stripIngredientMeasurement={stripIngredientMeasurement}
 						onUnsavedChange={setHasUnsavedRecipe}
 						onCancelNavigationWarning={() => {
 							setPendingRecipeNavigation(null);
@@ -584,6 +622,8 @@ function RecipeHome() {
 						onDiscardNavigation={discardAndNavigate}
 						navigationWarningRequest={navigationWarningRequest}
 					/>
+				) : activePage === 'Notepad' ? (
+					<NoteLibrary notes={userNotes} onSave={saveUserNote} onDelete={deleteUserNote} onImport={importUserNotes} />
 				) : (
 					<>
 				<section className="hero-section">
@@ -690,29 +730,6 @@ function RecipePhoto({ recipe, alt, loading }) {
 	}
 	const imageUrl = getRecipeImageSrc(image, recipe.isUserRecipe);
 	return <img src={imageUrl} alt={alt} loading={loading} onError={(event) => { event.currentTarget.src = IMAGE_FALLBACK; }} />;
-}
-
-function capitalizeIngredient(value) {
-	return value.replace(/^(\s*)([a-z])/i, (_match, spacing, firstLetter) => `${spacing}${firstLetter.toUpperCase()}`);
-}
-
-function formatIngredient(ingredient) {
-	const ingredientName = (typeof ingredient === 'string' ? ingredient : ingredient.name)
-		.trim()
-		.replace(/\s+([,;:])/g, '$1')
-		.replace(/\(\s+/g, '(')
-		.replace(/\s+\)/g, ')');
-	const trailingMeasurement = ingredientName.match(/^(.+?)\s+[—–-]\s+(.+)$/);
-	const reversedIngredient = trailingMeasurement && `${trailingMeasurement[2]} ${trailingMeasurement[1]}`;
-	const normalized = reversedIngredient && MEASUREMENT_PREFIX.test(reversedIngredient) ? reversedIngredient : ingredientName;
-	const match = normalized.match(MEASUREMENT_PREFIX);
-	if (!match) return capitalizeIngredient(normalized);
-	return `${match[1]} ${capitalizeIngredient(match[2])}`;
-}
-
-function stripIngredientMeasurement(ingredient) {
-	const match = formatIngredient(ingredient).match(MEASUREMENT_PREFIX);
-	return match ? match[2].trim() : formatIngredient(ingredient).trim();
 }
 
 function RecipeDialog({ recipe, isFavorite, showMeasurements, onFavorite, onClose }) {

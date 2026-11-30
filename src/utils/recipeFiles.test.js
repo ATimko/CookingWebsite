@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+	appendImportedRecipes,
 	exportRecipesJson,
 	exportRecipesText,
 	parseRecipeFile,
@@ -22,6 +23,19 @@ const sample = {
 	originalSourceUrl: 'https://recipes.example/lemon-pasta',
 	attribution: 'Alex',
 };
+
+test('appends imported recipes without replacing existing recipes with matching IDs', () => {
+	const existing = { ...sample, title: 'Saved version' };
+	const firstImport = { ...sample, title: 'Imported version' };
+	const secondImport = { ...sample, title: 'Second imported version' };
+	const appended = appendImportedRecipes([existing], [firstImport, secondImport]);
+
+	assert.equal(appended.length, 3);
+	assert.equal(appended[0], existing);
+	assert.equal(appended[1].title, firstImport.title);
+	assert.equal(appended[2].title, secondImport.title);
+	assert.equal(new Set(appended.map((recipe) => recipe.id)).size, 3);
+});
 
 test('JSON export imports recipes while retaining personal IDs and source links', () => {
 	const exported = exportRecipesJson([sample]);

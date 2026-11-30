@@ -392,6 +392,9 @@ export default function RecipeLibrary({
 	onDelete,
 	onImport,
 	onView,
+	showMeasurements,
+	formatIngredient,
+	stripIngredientMeasurement,
 	onUnsavedChange,
 	onCancelNavigationWarning,
 	onDiscardNavigation,
@@ -409,6 +412,8 @@ export default function RecipeLibrary({
 	const [isEditorSectionOpen, setIsEditorSectionOpen] = useState(false);
 	const [savedRecipePage, setSavedRecipePage] = useState(1);
 	const [savedRecipeSearch, setSavedRecipeSearch] = useState('');
+	const [pendingRecipeImport, setPendingRecipeImport] = useState(null);
+	const [recipeToDelete, setRecipeToDelete] = useState(null);
 	const [unsavedWarningAction, setUnsavedWarningAction] = useState('');
 	const [saveHighlightRequest, setSaveHighlightRequest] = useState(0);
 	const [isSaveButtonHighlighted, setIsSaveButtonHighlighted] = useState(false);
@@ -733,14 +738,19 @@ export default function RecipeLibrary({
 		try {
 			if (file.size > 5 * 1024 * 1024) throw new Error('Recipe files must be 5 MB or smaller.');
 			const imported = parseRecipeFile(await file.text(), file.name);
-			onImport(imported);
-			setSavedRecipePage(1);
-			setMessage({ type: 'success', text: `Imported ${imported.length} recipe${imported.length === 1 ? '' : 's'} into your collection.` });
+			setPendingRecipeImport(imported);
 		} catch (error) {
 			setMessage({ type: 'error', text: error.message });
 		} finally {
 			event.target.value = '';
 		}
+	};
+
+	const completeRecipeImport = (importedRecipes) => {
+		onImport(importedRecipes);
+		setSavedRecipePage(1);
+		setMessage({ type: 'success', text: `Added ${importedRecipes.length} recipe${importedRecipes.length === 1 ? '' : 's'} to your recipes on this device.` });
+		setPendingRecipeImport(null);
 	};
 
 	const editRecipe = (recipe) => {
@@ -754,13 +764,20 @@ export default function RecipeLibrary({
 	};
 
 	const removeRecipe = (recipe) => {
-		if (!window.confirm(`Delete “${recipe.title}” from this device?`)) return;
+		setMessage(null);
+		setRecipeToDelete(recipe);
+	};
+
+	const confirmRemoveRecipe = () => {
+		if (!recipeToDelete) return;
 		try {
-			onDelete(recipe.id);
-			if (editingId === recipe.id) resetForm();
+			onDelete(recipeToDelete.id);
+			if (editingId === recipeToDelete.id) resetForm();
 			setMessage({ type: 'success', text: 'Recipe removed from this device.' });
 		} catch (error) {
 			setMessage({ type: 'error', text: error.message || 'The recipe could not be deleted.' });
+		} finally {
+			setRecipeToDelete(null);
 		}
 	};
 
@@ -1077,6 +1094,31 @@ export default function RecipeLibrary({
 					)}
 				</aside>
 			</div>
+			{pendingRecipeImport && (
+				<RecipeImportDialog
+					recipes={pendingRecipeImport}
+					showMeasurements={showMeasurements}
+					formatIngredient={formatIngredient}
+					stripIngredientMeasurement={stripIngredientMeasurement}
+					onClose={() => setPendingRecipeImport(null)}
+					onImport={completeRecipeImport}
+				/>
+			)}
+			{recipeToDelete && (
+				<div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
+					if (event.target === event.currentTarget) setRecipeToDelete(null);
+				}}>
+					<section aria-describedby="delete-confirmation-message" aria-labelledby="delete-confirmation-title" aria-modal="true" className="help-dialog delete-confirmation-dialog" role="dialog">
+						<span className="eyebrow">DELETE RECIPE</span>
+						<h2 id="delete-confirmation-title">Are you sure?</h2>
+						<p id="delete-confirmation-message">Delete “{recipeToDelete.title}” from this device?</p>
+						<div className="unsaved-warning-actions">
+							<button className="button-primary delete-confirmation-yes" onClick={confirmRemoveRecipe} type="button">Yes</button>
+							<button className="button-secondary" onClick={() => setRecipeToDelete(null)} type="button">Cancel</button>
+						</div>
+					</section>
+				</div>
+			)}
 			{unsavedWarningAction && (
 				<div className="dialog-backdrop unsaved-warning-backdrop" role="presentation" onMouseDown={(event) => {
 					if (event.target === event.currentTarget) reviewUnsavedRecipe();
@@ -1096,5 +1138,136 @@ export default function RecipeLibrary({
 				</div>
 			)}
 		</section>
+	);
+}
+
+function RecipeImportDialog({
+	recipes,
+	showMeasurements,
+	formatIngredient,
+	stripIngredientMeasurement,
+	onClose,
+	onImport,
+}) {
+	const [selectedIndices, setSelectedIndices] = useState(() => new Set(recipes.map((_, index) => index)));
+	const [previewIndex, setPreviewIndex] = useState(null);
+	const [error, setError] = useState('');
+	const selectedRecipes = recipes.filter((_, index) => selectedIndices.has(index));
+
+	useEffect(() => {
+		const previousBodyOverflow = document.body.style.overflow;
+		const previousRootOverflow = document.documentElement.style.overflow;
+		document.body.style.overflow = 'hidden';
+		document.documentElement.style.overflow = 'hidden';
+
+		return () => {
+			document.body.style.overflow = previousBodyOverflow;
+			document.documentElement.style.overflow = previousRootOverflow;
+		};
+	}, []);
+
+	const importSelectedRecipes = () => {
+		setError('');
+		try {
+			onImport(selectedRecipes);
+		} catch (importError) {
+			setError(importError.message || 'The selected recipes could not be added.');
+		}
+	};
+
+	const toggleRecipe = (index) => {
+		setSelectedIndices((current) => {
+			const next = new Set(current);
+			if (next.has(index)) next.delete(index);
+			else next.add(index);
+			return next;
+		});
+	};
+
+	return (
+		<div className="dialog-backdrop import-review-backdrop" role="presentation" onMouseDown={(event) => {
+			if (event.target === event.currentTarget) onClose();
+		}}>
+			<section aria-labelledby={previewIndex === null ? 'recipe-import-title' : 'import-preview-title'} aria-modal="true" className="help-dialog import-review-dialog" role="dialog">
+				{previewIndex === null ? (
+					<>
+						<span className="eyebrow">RECIPE IMPORT</span>
+						<h2 id="recipe-import-title">Review your recipes</h2>
+						<p className="help-intro">Choose which recipes to add to Your recipes on this device. Existing recipes will be kept.</p>
+						<div className="import-review-list">
+							{recipes.map((recipe, index) => (
+								<article className="import-review-item" key={`${recipe.id}-${index}`}>
+									{recipes.length > 1 && (
+										<label className="import-recipe-checkbox">
+											<input
+												aria-label={`Add ${recipe.title}`}
+												checked={selectedIndices.has(index)}
+												onChange={() => toggleRecipe(index)}
+												type="checkbox"
+											/>
+										</label>
+									)}
+									<div className="import-review-copy">
+										<strong>{recipe.title}</strong>
+										<span>{recipe.category} · {recipe.ingredients.length} ingredients</span>
+									</div>
+									<button className="button-secondary" onClick={() => setPreviewIndex(index)} type="button">Quick view</button>
+								</article>
+							))}
+						</div>
+						{error && <p className="import-review-error" role="alert">{error}</p>}
+						<div className="unsaved-warning-actions import-review-actions">
+							<button className="button-primary" disabled={!selectedRecipes.length} onClick={importSelectedRecipes} type="button">
+								{selectedRecipes.length ? `Add ${selectedRecipes.length} selected recipe${selectedRecipes.length === 1 ? '' : 's'}` : 'Add selected recipes'}
+							</button>
+							<button className="button-secondary" onClick={onClose} type="button">Cancel</button>
+						</div>
+					</>
+				) : (
+					<ImportRecipePreview
+						recipe={recipes[previewIndex]}
+						showMeasurements={showMeasurements}
+						formatIngredient={formatIngredient}
+						stripIngredientMeasurement={stripIngredientMeasurement}
+						onBack={() => setPreviewIndex(null)}
+					/>
+				)}
+			</section>
+		</div>
+	);
+}
+
+function ImportRecipePreview({
+	recipe,
+	showMeasurements,
+	formatIngredient,
+	stripIngredientMeasurement,
+	onBack,
+}) {
+	return (
+		<>
+			<button className="button-secondary import-preview-back" onClick={onBack} type="button">Back to import list</button>
+			<p className="import-view-mode">VIEW MODE · Preview only; recipe controls are disabled.</p>
+			{recipe.image && <img alt="" className="import-preview-image" src={getRecipeImageSrc(recipe.image, true)} />}
+			<span className="eyebrow">{recipe.category.toUpperCase()} · {recipe.difficulty.toUpperCase()}</span>
+			<h2 id="import-preview-title">{recipe.title}</h2>
+			{recipe.description && <p className="help-intro">{recipe.description}</p>}
+			<p className="import-preview-meta">{recipe.time ? `${recipe.time} minutes` : 'Time varies'} · {recipe.servings ? `Serves ${recipe.servings}` : 'Servings vary'}</p>
+			<div className="import-preview-content">
+				<div>
+					<h3>What you’ll need</h3>
+					<ul>
+						{recipe.ingredients.map((ingredient, index) => {
+							const formatted = formatIngredient(ingredient);
+							return <li key={`${formatted}-${index}`}>{showMeasurements ? formatted : stripIngredientMeasurement(formatted)}</li>;
+						})}
+					</ul>
+				</div>
+				<div>
+					<h3>Instructions</h3>
+					<ol>{recipe.steps.map((step, index) => <li key={`${step}-${index}`}>{step}</li>)}</ol>
+				</div>
+			</div>
+		</>
 	);
 }
