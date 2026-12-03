@@ -25,6 +25,8 @@ import {
 	parseRecipeFile,
 	parsePastedRecipeText,
 } from '../../utils/recipeFiles';
+import { formatCookingTime } from '../../utils/recipeDisplay';
+import Pagination from './Pagination';
 
 const MAX_UPLOAD_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_RESIZED_IMAGE_BYTES = 180 * 1024;
@@ -425,6 +427,7 @@ export default function RecipeLibrary({
 	const fileInput = useRef(null);
 	const imageFileInput = useRef(null);
 	const saveButtonRef = useRef(null);
+	const savedRecipeListRef = useRef(null);
 	const hasAnyIngredient = draft.ingredients.some((ingredient) => (
 		ingredient.quantity.trim() || ingredient.unit || ingredient.name.trim()
 	));
@@ -463,6 +466,26 @@ export default function RecipeLibrary({
 		(displayedSavedRecipePage - 1) * SAVED_RECIPES_PER_PAGE,
 		displayedSavedRecipePage * SAVED_RECIPES_PER_PAGE,
 	);
+	const changeSavedRecipePage = (page) => {
+		setSavedRecipePage(page);
+		if (savedRecipeListRef.current) {
+			savedRecipeListRef.current.scrollTop = 0;
+			savedRecipeListRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+		}
+	};
+	const updateTimePart = (part, value) => {
+		const currentMinutes = Number(draft.time) || 0;
+		let hours = Math.floor(currentMinutes / 60);
+		let minutes = currentMinutes % 60;
+
+		if (part === 'hours') hours = Math.min(168, Math.max(0, Number(value) || 0));
+		else minutes = Math.max(0, Number(value) || 0);
+
+		const maxMinutes = Math.max(0, Math.min(59, 10080 - hours * 60));
+		minutes = Math.min(minutes, maxMinutes);
+		const totalMinutes = Math.min(10080, hours * 60 + minutes);
+		updateDraft('time', totalMinutes ? String(totalMinutes) : '');
+	};
 
 	useEffect(() => {
 		onUnsavedChange(hasUnsavedRecipe);
@@ -898,7 +921,13 @@ export default function RecipeLibrary({
 							<label className="library-field full-field"><span>Recipe name *</span><input maxLength="160" onChange={(event) => updateDraft('title', event.target.value)} required value={draft.title} /></label>
 							<label className="library-field"><span>Category</span><select onChange={(event) => updateDraft('category', event.target.value)} value={draft.category}>{RECIPE_CATEGORIES.map((item) => <option key={item}>{item}</option>)}</select></label>
 							<label className="library-field"><span>By</span><input maxLength="100" onChange={(event) => updateDraft('author', event.target.value)} value={draft.author} /></label>
-							<label className="library-field"><span>Total time (minutes)</span><input min="1" max="10080" onChange={(event) => updateDraft('time', event.target.value)} type="number" value={draft.time} /></label>
+							<div className="library-field">
+								<span>Total time</span>
+								<div className="recipe-time-inputs">
+									<label><span>Hours</span><input max="168" min="0" onChange={(event) => updateTimePart('hours', event.target.value)} type="number" value={draft.time ? Math.floor(Number(draft.time) / 60) : ''} /></label>
+									<label><span>Minutes</span><input max={Math.max(0, Math.min(59, 10080 - Math.floor((Number(draft.time) || 0) / 60) * 60))} min="0" onChange={(event) => updateTimePart('minutes', event.target.value)} type="number" value={draft.time ? Number(draft.time) % 60 : ''} /></label>
+								</div>
+							</div>
 							<label className="library-field"><span>Servings</span><input maxLength="60" onChange={(event) => updateDraft('servings', event.target.value)} value={draft.servings} /></label>
 							<label className="library-field full-field"><span>Short description</span><textarea maxLength="2000" onChange={(event) => updateDraft('description', event.target.value)} rows="2" value={draft.description} /></label>
 							<div className="library-field full-field recipe-image-field">
@@ -1061,7 +1090,7 @@ export default function RecipeLibrary({
 					</form>
 				</div>
 
-				<aside className="saved-recipes-card">
+				<aside className="saved-recipes-card" id="saved-recipes">
 					<div className="saved-recipes-heading"><div><span className="eyebrow">SAVED ON THIS DEVICE</span><h2>Your recipes <span>{recipes.length}</span></h2></div><Utensils size={19} /></div>
 					<label className="saved-recipe-search">
 						<Search aria-hidden="true" size={15} />
@@ -1070,28 +1099,26 @@ export default function RecipeLibrary({
 							onChange={(event) => {
 								setSavedRecipeSearch(event.target.value);
 								setSavedRecipePage(1);
+								if (savedRecipeListRef.current) savedRecipeListRef.current.scrollTop = 0;
 							}}
 							placeholder="Search your recipes..."
 							type="search"
 							value={savedRecipeSearch}
 						/>
 					</label>
-					{recipes.length && filteredSavedRecipes.length ? <div className="saved-recipe-list">{visibleSavedRecipes.map((recipe) => (
+					{recipes.length && filteredSavedRecipes.length ? <div className="saved-recipe-list" ref={savedRecipeListRef}>{visibleSavedRecipes.map((recipe) => (
 						<article className="saved-recipe" key={recipe.id}>
 							<div className="saved-recipe-photo">{recipe.image ? <img alt="" loading="lazy" src={getRecipeImageSrc(recipe.image, true)} /> : <Utensils size={17} />}</div>
 							<div className="saved-recipe-copy"><h3>{recipe.title}</h3><span>{recipe.category} · {recipe.ingredients.length} ingredients</span><div className="saved-recipe-actions"><button onClick={() => onView(recipe)} type="button">View</button><button aria-label={`Edit ${recipe.title}`} onClick={() => editRecipe(recipe)} type="button"><Pencil size={13} /> Edit</button><button aria-label={`Export ${recipe.title} as JSON`} className="saved-recipe-export" onClick={() => exportRecipe(recipe, 'json')} type="button"><FileDown size={13} /> JSON</button><button aria-label={`Export ${recipe.title} as text`} className="saved-recipe-export" onClick={() => exportRecipe(recipe, 'text')} type="button"><FileDown size={13} /> Text</button><button aria-label={`Delete ${recipe.title}`} className="saved-recipe-delete" onClick={() => removeRecipe(recipe)} type="button"><Trash2 size={13} /> Delete</button></div></div>
 						</article>
 					))}</div> : recipes.length ? <div className="saved-recipes-empty"><span>✳</span><p>No saved recipes match that search.</p><small>Try another title, category, or ingredient.</small></div> : <div className="saved-recipes-empty"><span>✳</span><p>Your personal recipes will show up here.</p><small>Add one above or import a backup file.</small></div>}
-					{filteredSavedRecipes.length > SAVED_RECIPES_PER_PAGE && (
-						<nav aria-label="Saved recipe pages" className="saved-recipe-pagination">
-							<button disabled={displayedSavedRecipePage === 1} onClick={() => setSavedRecipePage(displayedSavedRecipePage - 1)} type="button">Previous</button>
-							{Array.from({ length: savedRecipePageCount }, (_, index) => {
-								const page = index + 1;
-								return <button aria-current={displayedSavedRecipePage === page ? 'page' : undefined} aria-label={`Page ${page}`} className={displayedSavedRecipePage === page ? 'is-current' : ''} key={page} onClick={() => setSavedRecipePage(page)} type="button">{page}</button>;
-							})}
-							<button disabled={displayedSavedRecipePage === savedRecipePageCount} onClick={() => setSavedRecipePage(displayedSavedRecipePage + 1)} type="button">Next</button>
-						</nav>
-					)}
+					<Pagination
+						className="saved-recipe-pagination"
+						label="Saved recipe pages"
+						onPageChange={changeSavedRecipePage}
+						page={displayedSavedRecipePage}
+						pageCount={savedRecipePageCount}
+					/>
 				</aside>
 			</div>
 			{pendingRecipeImport && (
@@ -1252,7 +1279,7 @@ function ImportRecipePreview({
 			<span className="eyebrow">{recipe.category.toUpperCase()} · {recipe.difficulty.toUpperCase()}</span>
 			<h2 id="import-preview-title">{recipe.title}</h2>
 			{recipe.description && <p className="help-intro">{recipe.description}</p>}
-			<p className="import-preview-meta">{recipe.time ? `${recipe.time} minutes` : 'Time varies'} · {recipe.servings ? `Serves ${recipe.servings}` : 'Servings vary'}</p>
+			<p className="import-preview-meta">{recipe.time ? formatCookingTime(recipe.time) : 'Time varies'} · {recipe.servings ? `Serves ${recipe.servings}` : 'Servings vary'}</p>
 			<div className="import-preview-content">
 				<div>
 					<h3>What you’ll need</h3>

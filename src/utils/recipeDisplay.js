@@ -6,6 +6,22 @@ const MEASUREMENT_PREFIX = new RegExp(
 	'i',
 );
 
+export function formatCookingTime(minutes) {
+	const totalMinutes = Number(minutes);
+	if (!Number.isFinite(totalMinutes) || totalMinutes < 0) return '';
+
+	const hours = Math.floor(totalMinutes / 60);
+	const remainingMinutes = totalMinutes % 60;
+	const parts = [];
+
+	if (hours) parts.push(`${hours} hr${hours === 1 ? '' : 's'}`);
+	if (remainingMinutes || !hours) {
+		parts.push(`${remainingMinutes} min${remainingMinutes === 1 ? '' : 's'}`);
+	}
+
+	return parts.join(' ');
+}
+
 function capitalizeIngredient(value) {
 	return value.replace(/^(\s*)([a-z])/i, (_match, spacing, firstLetter) => `${spacing}${firstLetter.toUpperCase()}`);
 }

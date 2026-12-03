@@ -221,10 +221,19 @@
 .note-delete-dialog > p { color: var(--muted); font-size: calc(11px * var(--reading-scale, 1)); line-height: 1.7; margin: 8px 0 20px; overflow-wrap: anywhere; }
 .note-delete-dialog .note-delete-error { margin: -9px 0 14px; color: #a45e50; }
 .note-delete-confirm, .note-delete-confirm:hover { background: #a45e50; }
-.saved-recipe-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; padding-top: 13px; }
-.saved-recipe-pagination button { min-width: 29px; min-height: 29px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--green-dark); cursor: pointer; font-size: calc(9px * var(--reading-scale, 1)); }
-.saved-recipe-pagination button:hover:not(:disabled), .saved-recipe-pagination button.is-current { border-color: var(--green); background: var(--green-pale); color: var(--green-dark); }
-.saved-recipe-pagination button:disabled { opacity: .45; cursor: not-allowed; }
+.pagination-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 5px; }
+.saved-recipe-pagination { padding-top: 13px; }
+.pagination-controls button { min-width: 29px; min-height: 29px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--green-dark); cursor: pointer; font-size: calc(9px * var(--reading-scale, 1)); }
+.pagination-controls button:hover:not(:disabled), .pagination-controls .is-current { border-color: var(--green); background: var(--green-pale); color: var(--green-dark); }
+.pagination-controls button:disabled { opacity: .45; cursor: not-allowed; }
+.pagination-page-list { display: flex; align-items: center; gap: 5px; }
+.pagination-ellipsis { min-width: 12px; color: var(--muted); text-align: center; }
+.pagination-jump { display: flex; flex-basis: 100%; align-items: center; justify-content: center; gap: 6px; margin-top: 4px; }
+.pagination-jump label { color: var(--muted); font-size: calc(9px * var(--reading-scale, 1)); }
+.pagination-jump input { width: 52px; min-height: 29px; padding: 4px 5px; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--ink); font-size: calc(9px * var(--reading-scale, 1)); }
+.recipe-time-inputs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.recipe-time-inputs label { display: grid; gap: 4px; color: var(--muted); font-size: calc(9px * var(--reading-scale, 1)); font-weight: 400; }
+.recipe-time-inputs input { width: 100%; min-width: 0; }
 .saved-recipes-empty { padding: 35px 10px; text-align: center; }
 .saved-recipes-empty > span { color: #c38b63; font-size: calc(25px * var(--reading-scale, 1)); }
 .saved-recipes-empty p { margin: 8px 0 4px; color: var(--green-dark); font: 500 calc(16px * var(--reading-scale, 1)) 'Playfair Display', Georgia, serif; }
@@ -349,9 +358,8 @@
 .recipe-pagination { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 25px; }
 .recipe-page-summary { color: var(--muted); font-size: calc(10px * var(--reading-scale, 1)); }
 .recipe-pagination nav { display: flex; flex-wrap: wrap; gap: 5px; }
-.recipe-page-button { width: 33px; height: 33px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 4px; background: var(--surface); color: var(--green) !important; cursor: pointer; font-size: calc(11px * var(--reading-scale, 1)) !important; }
-.recipe-page-button:hover:not(:disabled), .recipe-page-button.is-current { border-color: #537359; background: #537359; color: white !important; }
-.recipe-page-button:disabled { opacity: .45; cursor: not-allowed; }
+.recipe-pagination .pagination-controls button { min-width: 33px; min-height: 33px; color: var(--green) !important; font-size: calc(11px * var(--reading-scale, 1)) !important; }
+.recipe-pagination .pagination-controls button:hover:not(:disabled), .recipe-pagination .pagination-controls .is-current { border-color: #537359; background: #537359; color: white !important; }
 .empty-state { text-align: center; padding: 55px 20px; color: var(--muted); }
 .empty-state > span { font-size: calc(34px * var(--reading-scale, 1)); }
 .empty-state h3 { margin: 11px 0 6px; color: var(--green-dark); font: 500 calc(23px * var(--reading-scale, 1)) 'Playfair Display', Georgia, serif; }

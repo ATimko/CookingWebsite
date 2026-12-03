@@ -25,9 +25,10 @@ import {
 
 import RecipeLibrary from './RecipeLibrary';
 import NoteLibrary from './NoteLibrary';
+import Pagination from './Pagination';
 import TranslateControl from './TranslateControl';
 import { appendImportedRecipes, getRecipeImageSrc, parseRecipeFile } from '../../utils/recipeFiles';
-import { formatIngredient, stripIngredientMeasurement } from '../../utils/recipeDisplay';
+import { formatCookingTime, formatIngredient, stripIngredientMeasurement } from '../../utils/recipeDisplay';
 import { appendImportedNotes } from '../../utils/noteFiles';
 import './recipes.css';
 
@@ -231,7 +232,25 @@ const RECIPES = [
 ];
 
 const CATEGORIES = ['Everything', 'Weeknight', 'Plant-based', 'One-pot', 'Quick & easy', 'Something sweet', 'Imported collection', 'My recipes'];
-const INGREDIENTS = ['tomato', 'spinach', 'lemon', 'chickpeas', 'butter', 'avocado', 'garlic'];
+const INGREDIENTS = [
+	'Tomato',
+	'Spinach',
+	'Lemon',
+	'Chickpeas',
+	'Butter',
+	'Avocado',
+	'Garlic',
+	'Onion',
+	'Rice',
+	'Chicken',
+	'Beef',
+	'Pork',
+	'Flour',
+	'Eggs',
+	'Milk',
+	'Salt',
+	'Pepper',
+];
 const STORE_KEY = 'gather-kitchen-preferences';
 const USER_RECIPE_STORE_KEY = 'gather-user-recipes';
 const USER_NOTE_STORE_KEY = 'gather-user-notes';
@@ -301,6 +320,7 @@ function RecipeHome() {
 	const [currentPage, setCurrentPage] = useState(1);
 	const [navigationRequest, setNavigationRequest] = useState(null);
 	const navigationRequestId = useRef(0);
+	const pageChangeScrollPending = useRef(false);
 	const settingsButtonRef = useRef(null);
 	const settingsPopoverRef = useRef(null);
 	const [openRecipes, setOpenRecipes] = useState([]);
@@ -380,10 +400,10 @@ function RecipeHome() {
 			const matchesCategory = category === 'Everything' || recipe.category === category;
 			const matchesFavorite = activePage !== 'Favorites' || favorites.has(recipe.id);
 			const matchesIncluded = includeIngredients.every((ingredient) =>
-				ingredientNames.some((item) => item.toLowerCase().includes(ingredient)),
+				ingredientNames.some((item) => item.toLowerCase().includes(ingredient.toLowerCase())),
 			);
 			const matchesExcluded = excludeIngredients.every(
-				(ingredient) => !ingredientNames.some((item) => item.toLowerCase().includes(ingredient)),
+				(ingredient) => !ingredientNames.some((item) => item.toLowerCase().includes(ingredient.toLowerCase())),
 			);
 			return matchesSearch && matchesCategory && matchesFavorite && matchesIncluded && matchesExcluded;
 		});
@@ -394,6 +414,15 @@ function RecipeHome() {
 		(displayedPage - 1) * RECIPES_PER_PAGE,
 		displayedPage * RECIPES_PER_PAGE,
 	);
+
+	useEffect(() => {
+		if (!pageChangeScrollPending.current) return undefined;
+		pageChangeScrollPending.current = false;
+		const frameId = window.requestAnimationFrame(() => {
+			document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+		});
+		return () => window.cancelAnimationFrame(frameId);
+	}, [currentPage]);
 
 	useEffect(() => {
 		if (randomRecipe === null) return undefined;
@@ -528,9 +557,9 @@ function RecipeHome() {
 	};
 
 	const changeRecipePage = (page) => {
+		pageChangeScrollPending.current = true;
 		setCurrentPage(page);
 		setRandomRecipe(null);
-		document.getElementById('discover')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 	};
 
 	const resetRecipePage = () => {
@@ -672,11 +701,12 @@ function RecipeHome() {
 					{recipes.length === 0 && <div className="empty-state"><span>🍋</span><h3>No recipes just yet</h3><p>Try a different search or ingredient combination.</p><button className="button-secondary" onClick={() => { resetRecipePage(); setSearch(''); setCategory('Everything'); setIncludeIngredients([]); setExcludeIngredients([]); setActivePage('Home'); }} type="button">Clear filters</button></div>}
 					{recipes.length > 0 && <div className="recipe-pagination">
 						<span className="recipe-page-summary">Showing {(displayedPage - 1) * RECIPES_PER_PAGE + 1}–{Math.min(displayedPage * RECIPES_PER_PAGE, recipes.length)} of {recipes.length} recipes</span>
-						{pageCount > 1 && <nav aria-label="Recipe pages">
-							<button className="recipe-page-button" onClick={() => changeRecipePage(displayedPage - 1)} type="button" disabled={displayedPage === 1} aria-label="Previous page">‹</button>
-							{Array.from({ length: pageCount }, (_, index) => index + 1).map((page) => <button key={page} className={`recipe-page-button ${displayedPage === page ? 'is-current' : ''}`} onClick={() => changeRecipePage(page)} type="button" aria-label={`Page ${page}`} aria-current={displayedPage === page ? 'page' : undefined}>{page}</button>)}
-							<button className="recipe-page-button" onClick={() => changeRecipePage(displayedPage + 1)} type="button" disabled={displayedPage === pageCount} aria-label="Next page">›</button>
-						</nav>}
+						<Pagination
+							label="Recipe pages"
+							onPageChange={changeRecipePage}
+							page={displayedPage}
+							pageCount={pageCount}
+						/>
 					</div>}
 				</section>
 
@@ -716,7 +746,7 @@ function RecipeCard({ recipe, index, isFavorite, isHighlighted, onFavorite, onSe
 			<button className="recipe-card-content" onClick={() => onSelect(recipe)} type="button">
 				{recipe.featured ? <span className="card-rating"><Sparkles size={13} /> Featured open recipe</span> : recipe.isUserRecipe ? <span className="card-rating"><Sparkles size={13} /> Your recipe</span> : recipe.source ? <span className="card-rating"><Sparkles size={13} /> {recipe.source}</span> : <span className="card-rating"><Star size={13} fill="currentColor" /> {recipe.rating} <span>({recipe.reviews})</span></span>}
 				<h3>{recipe.title}</h3>
-				<div className="card-meta"><span><Clock size={14} /> {recipe.time ? `${recipe.time} min` : 'Time varies'}</span><span className="meta-divider" /><span><Utensils size={14} /> {recipe.servings ? `Serves ${recipe.servings}` : 'Servings vary'}</span></div>
+				<div className="card-meta"><span><Clock size={14} /> {recipe.time ? formatCookingTime(recipe.time) : 'Time varies'}</span><span className="meta-divider" /><span><Utensils size={14} /> {recipe.servings ? `Serves ${recipe.servings}` : 'Servings vary'}</span></div>
 				<div className="card-author"><span className={`author-avatar avatar-${recipe.author.charCodeAt(0) % 3}`}>{recipe.source ? recipe.source[0] : recipe.author[0]}</span><span>{recipe.source ? <>from <strong>{recipe.source}</strong></> : <>by <strong>{recipe.author}</strong></>}</span><ArrowForward className="card-arrow" size={16} /></div>
 			</button>
 		</article>
@@ -758,7 +788,7 @@ function RecipeDialog({ recipe, isFavorite, showMeasurements, onFavorite, onClos
 				<div className="dialog-image"><RecipePhoto recipe={recipe} alt={recipe.title} /><span className="card-category sage">{recipe.category}</span></div>
 				<div className="dialog-body">
 					<div className="dialog-title-row"><div><span className="eyebrow">{recipe.source ? `${recipe.source.toUpperCase()} · ${recipe.difficulty.toUpperCase()}` : recipe.isUserRecipe ? `YOUR RECIPE · ${recipe.difficulty.toUpperCase()}` : `A GRASSY FAVORITE · ${recipe.difficulty.toUpperCase()}`}</span><h2 id="dialog-title">{recipe.title}</h2><p className="dialog-subtitle">{recipe.description}</p></div><button className={`favorite-button dialog-favorite ${isFavorite ? 'is-favorite' : ''}`} onClick={() => onFavorite(recipe.id)} type="button" aria-label={isFavorite ? 'Remove from favorites' : 'Save to favorites'}><Heart size={19} fill={isFavorite ? 'currentColor' : 'none'} /></button></div>
-					<div className="dialog-meta"><span><Clock size={16} /> {recipe.time ? `${recipe.time} minutes` : 'Time varies'}</span><span><Utensils size={16} /> {recipe.servings ? `Serves ${recipe.servings}` : 'Servings vary'}</span>{recipe.featured ? <span><Sparkles size={15} /> Featured open recipe</span> : recipe.isUserRecipe ? <span><Sparkles size={15} /> Your recipe</span> : recipe.source ? <span><Sparkles size={15} /> {recipe.source}</span> : <span><Star size={15} fill="currentColor" /> {recipe.rating} ({recipe.reviews})</span>}</div>
+					<div className="dialog-meta"><span><Clock size={16} /> {recipe.time ? formatCookingTime(recipe.time) : 'Time varies'}</span><span><Utensils size={16} /> {recipe.servings ? `Serves ${recipe.servings}` : 'Servings vary'}</span>{recipe.featured ? <span><Sparkles size={15} /> Featured open recipe</span> : recipe.isUserRecipe ? <span><Sparkles size={15} /> Your recipe</span> : recipe.source ? <span><Sparkles size={15} /> {recipe.source}</span> : <span><Star size={15} fill="currentColor" /> {recipe.rating} ({recipe.reviews})</span>}</div>
 					<div className="recipe-detail-grid">
 						<div className="ingredients-panel"><div className="detail-heading"><h3>What you’ll need</h3><span>{recipe.ingredients.length} ingredients</span></div>{recipe.ingredients.map((ingredient, index) => { const name = formatIngredient(typeof ingredient === 'string' ? ingredient : ingredient.name); const displayName = showMeasurements ? name : stripIngredientMeasurement(name); return <label key={`${name}-${index}`} className={`ingredient-row ${checkedIngredients.includes(name) ? 'is-checked' : ''}`}><input type="checkbox" checked={checkedIngredients.includes(name)} onChange={() => setCheckedIngredients((current) => current.includes(name) ? current.filter((item) => item !== name) : [...current, name])} /><span>{displayName}</span></label>; })}<p className="ingredient-hint"><Check size={13} /> Tap an ingredient as you go</p></div>
 						<div className="steps-panel"><div className="detail-heading"><h3>Let’s make it</h3><span>{completedSteps.length} of {recipe.steps.length} done</span></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div>{recipe.steps.map((step, index) => <button key={step} className={`step-row ${completedSteps.includes(index) ? 'is-complete' : ''}`} onClick={() => toggleStep(index)} type="button"><span className="step-number">{completedSteps.includes(index) ? <Check size={15} /> : index + 1}</span><span>{step}</span></button>)}{progress === 100 && <div className="complete-message">You made it! Dinner is served. <span>♡</span></div>}</div>

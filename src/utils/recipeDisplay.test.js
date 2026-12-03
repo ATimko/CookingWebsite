@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { stripIngredientMeasurement } from './recipeDisplay.js';
+import { formatCookingTime, stripIngredientMeasurement } from './recipeDisplay.js';
+
+test('formats cooking times as hours and minutes when needed', () => {
+	assert.equal(formatCookingTime(90), '1 hr 30 mins');
+	assert.equal(formatCookingTime(60), '1 hr');
+	assert.equal(formatCookingTime(120), '2 hrs');
+	assert.equal(formatCookingTime(1), '1 min');
+	assert.equal(formatCookingTime(45), '45 mins');
+});
 
 test('hides abbreviated and spelled-out measurement units in recipe views', () => {
 	const measuredIngredients = [

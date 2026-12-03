@@ -9,6 +9,7 @@ import {
 	Trash2,
 	X,
 } from 'lucide-react';
+import Pagination from './Pagination';
 import {
 	appendImportedNotes,
 	createNoteId,
@@ -39,18 +40,37 @@ function noteExportFilename(title, extension) {
 	return `${slug}.${extension}`;
 }
 
+const NOTES_PER_PAGE = 5;
+
 export default function NoteLibrary({ notes, onSave, onDelete, onImport }) {
 	const [title, setTitle] = useState('');
 	const [content, setContent] = useState('');
 	const [editingId, setEditingId] = useState('');
 	const [search, setSearch] = useState('');
+	const [notePage, setNotePage] = useState(1);
 	const [viewNote, setViewNote] = useState(null);
 	const [noteToDelete, setNoteToDelete] = useState(null);
 	const [message, setMessage] = useState(null);
 	const fileInput = useRef(null);
+	const noteListRef = useRef(null);
 	const filteredNotes = notes.filter((note) => (
 		`${note.title} ${note.content}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
 	));
+	const orderedFilteredNotes = [...filteredNotes].reverse();
+	const notePageCount = Math.max(1, Math.ceil(orderedFilteredNotes.length / NOTES_PER_PAGE));
+	const displayedNotePage = Math.min(notePage, notePageCount);
+	const visibleNotes = orderedFilteredNotes.slice(
+		(displayedNotePage - 1) * NOTES_PER_PAGE,
+		displayedNotePage * NOTES_PER_PAGE,
+	);
+
+	function changeNotePage(page) {
+		setNotePage(page);
+		if (noteListRef.current) {
+			noteListRef.current.scrollTop = 0;
+			noteListRef.current.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+		}
+	}
 
 	const clearForm = () => {
 		setTitle('');
@@ -187,18 +207,28 @@ export default function NoteLibrary({ notes, onSave, onDelete, onImport }) {
 					</div>
 				</form>
 
-				<aside className="saved-recipes-card note-list-card">
+				<aside className="saved-recipes-card note-list-card" id="saved-notes">
 					<div className="saved-recipes-heading">
 						<div><span className="eyebrow">SAVED ON THIS DEVICE</span><h2>Your notes <span>{notes.length}</span></h2></div>
 						<Notebook size={19} />
 					</div>
 					<label className="saved-recipe-search">
 						<Search aria-hidden="true" size={15} />
-						<input aria-label="Search saved notes" onChange={(event) => setSearch(event.target.value)} placeholder="Search your notes..." type="search" value={search} />
+						<input
+							aria-label="Search saved notes"
+							onChange={(event) => {
+								setSearch(event.target.value);
+								setNotePage(1);
+								if (noteListRef.current) noteListRef.current.scrollTop = 0;
+							}}
+							placeholder="Search your notes..."
+							type="search"
+							value={search}
+						/>
 					</label>
 					{filteredNotes.length ? (
-						<div className="saved-recipe-list">
-							{[...filteredNotes].reverse().map((note) => (
+						<div className="saved-recipe-list" ref={noteListRef}>
+							{visibleNotes.map((note) => (
 								<article className="saved-recipe" key={note.id}>
 									<div className="saved-recipe-photo note-list-icon"><Notebook size={18} /></div>
 									<div className="saved-recipe-copy">
@@ -220,6 +250,13 @@ export default function NoteLibrary({ notes, onSave, onDelete, onImport }) {
 					) : (
 						<div className="saved-recipes-empty"><span>✳</span><p>Your personal notes will show up here.</p><small>Write one on the left to get started.</small></div>
 					)}
+					<Pagination
+						className="saved-recipe-pagination"
+						label="Saved note pages"
+						onPageChange={changeNotePage}
+						page={displayedNotePage}
+						pageCount={notePageCount}
+					/>
 				</aside>
 			</div>
 
