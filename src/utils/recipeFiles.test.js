@@ -4,6 +4,7 @@ import {
 	appendImportedRecipes,
 	exportRecipesJson,
 	exportRecipesText,
+	filterDuplicateRecipes,
 	parseRecipeFile,
 	parsePastedRecipeText,
 } from './recipeFiles.js';
@@ -47,14 +48,43 @@ test('JSON export imports recipes while retaining personal IDs and source links'
 	assert.deepEqual(imported[0].ingredients, sample.ingredients);
 });
 
+test('recipe normalization assigns creation timestamps and preserves existing ones', () => {
+	const [legacyRecipe] = parseRecipeFile(JSON.stringify([sample]));
+	assert.ok(Number.isFinite(Date.parse(legacyRecipe.createdAt)));
+
+	const createdAt = '2024-02-03T04:05:06.000Z';
+	const [datedRecipe] = parseRecipeFile(JSON.stringify([{ ...sample, createdAt }]));
+	assert.equal(datedRecipe.createdAt, createdAt);
+});
+
 test('plain-text export round-trips multiple recipes', () => {
-	const exported = exportRecipesText([sample, { ...sample, id: 'user-test-2', title: 'Tomato toast' }]);
+	const createdAt = '2024-02-03T04:05:06.000Z';
+	const exported = exportRecipesText([
+		{ ...sample, createdAt },
+		{ ...sample, id: 'user-test-2', title: 'Tomato toast', createdAt },
+	]);
 	const imported = parseRecipeFile(exported, 'my-recipes.txt');
 
 	assert.deepEqual(imported.map((recipe) => recipe.title), ['Lemon pasta', 'Tomato toast']);
 	assert.deepEqual(imported[0].steps, sample.steps);
 	assert.deepEqual(imported.map((recipe) => recipe.id), ['user-test-1', 'user-test-2']);
 	assert.equal(imported[1].sourceUrl, sample.sourceUrl);
+	assert.deepEqual(imported.map((recipe) => recipe.createdAt), [createdAt, createdAt]);
+});
+
+test('recipe exports include creation timestamps in JSON and text', () => {
+	const createdAt = '2024-02-03T04:05:06.000Z';
+	assert.equal(parseRecipeFile(exportRecipesJson([{ ...sample, createdAt }]))[0].createdAt, createdAt);
+	assert.match(exportRecipesText([{ ...sample, createdAt }]), /Created at: 2024-02-03T04:05:06\.000Z/);
+});
+
+test('filters identical recipes while retaining distinct recipes with the same title', () => {
+	const sameRecipe = { ...sample, id: 'user-copy', createdAt: '2025-01-01T00:00:00.000Z' };
+	const distinctRecipe = { ...sample, id: 'user-other', steps: ['Toast the bread.'] };
+	const result = filterDuplicateRecipes([sample], [sameRecipe, distinctRecipe]);
+
+	assert.deepEqual(result.recipesToAdd, [distinctRecipe]);
+	assert.deepEqual(result.duplicateTitles, [sample.title]);
 });
 
 test('rejects invalid URLs and recipes without ingredients or steps', () => {

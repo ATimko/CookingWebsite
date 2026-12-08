@@ -20,12 +20,18 @@ function normalizeNote(note) {
 		throw new Error(`“${title}” exceeds the note title or description limit.`);
 	}
 
+	const now = new Date().toISOString();
+	const createdAt = typeof note.createdAt === 'string' && !Number.isNaN(Date.parse(note.createdAt))
+		? note.createdAt
+		: now;
 	return {
 		id: typeof note.id === 'string' && note.id.startsWith('note-') ? note.id : createNoteId(),
 		title,
 		content,
-		createdAt: typeof note.createdAt === 'string' ? note.createdAt : new Date().toISOString(),
-		updatedAt: typeof note.updatedAt === 'string' ? note.updatedAt : new Date().toISOString(),
+		createdAt,
+		updatedAt: typeof note.updatedAt === 'string' && !Number.isNaN(Date.parse(note.updatedAt))
+			? note.updatedAt
+			: createdAt,
 	};
 }
 
@@ -42,12 +48,14 @@ function parseTextNotes(contents) {
 	return blocks.map((block) => {
 		const title = block.match(/^Title:\s*(.*)$/m)?.[1] || '';
 		const id = block.match(/^ID:\s*(.*)$/m)?.[1] || '';
+		const createdAt = block.match(/^Created at:\s*(.*)$/m)?.[1] || '';
+		const updatedAt = block.match(/^Updated at:\s*(.*)$/m)?.[1] || '';
 		const contentMarker = /^Content:\s*$/m.exec(block);
 		if (!contentMarker) throw new Error('A note text file is missing its Content section.');
 		const contentStart = contentMarker.index + contentMarker[0].length;
 		const contentEnd = block.lastIndexOf('\nEND NOTE');
 		if (contentEnd < contentStart) throw new Error('A note text file is missing an END NOTE marker.');
-		return normalizeNote({ id, title, content: block.slice(contentStart, contentEnd).trim() });
+		return normalizeNote({ id, title, createdAt, updatedAt, content: block.slice(contentStart, contentEnd).trim() });
 	});
 }
 
@@ -76,22 +84,49 @@ export function parseNotesFile(contents, fileName = 'notes.json') {
 }
 
 export function exportNotesJson(notes) {
-	return JSON.stringify({ format: 'gather-notes', version: 1, notes }, null, 2);
+	return JSON.stringify({ format: 'gather-notes', version: 1, notes: notes.map(normalizeNote) }, null, 2);
 }
 
 export function exportNotesText(notes) {
 	return [
 		'GATHER NOTES TEXT V1',
-		...notes.flatMap((note) => [
+		...notes.map(normalizeNote).flatMap((note) => [
 			'',
 			`ID: ${note.id}`,
 			`Title: ${note.title.replace(/\s+/g, ' ').trim()}`,
+			`Created at: ${note.createdAt}`,
+			`Updated at: ${note.updatedAt}`,
 			'Content:',
 			note.content,
 			'END NOTE',
 			TEXT_SEPARATOR,
 		]),
 	].join('\n').replace(new RegExp(`\\n${TEXT_SEPARATOR}$`), '');
+}
+
+function noteIdentity(note) {
+	return JSON.stringify([
+		note.title.trim().replace(/\s+/g, ' ').toLocaleLowerCase(),
+		note.content.trim().replace(/\r\n/g, '\n'),
+	]);
+}
+
+export function filterDuplicateNotes(existingNotes, importedNotes) {
+	const knownNotes = new Set(existingNotes.map(noteIdentity));
+	const notesToAdd = [];
+	const duplicateTitles = [];
+
+	importedNotes.forEach((note) => {
+		const identity = noteIdentity(note);
+		if (knownNotes.has(identity)) {
+			duplicateTitles.push(note.title);
+			return;
+		}
+		knownNotes.add(identity);
+		notesToAdd.push(note);
+	});
+
+	return { notesToAdd, duplicateTitles };
 }
 
 export function appendImportedNotes(existingNotes, importedNotes) {

@@ -117,6 +117,9 @@ function normalizeRecipe(recipe) {
 		sourceUrl: normalizeWebUrl(recipe.sourceUrl, 'Source URL') || '',
 		originalSourceUrl: normalizeWebUrl(recipe.originalSourceUrl, 'Original source URL') || '',
 		attribution: typeof recipe.attribution === 'string' ? recipe.attribution.trim() : '',
+		createdAt: typeof recipe.createdAt === 'string' && !Number.isNaN(Date.parse(recipe.createdAt))
+			? recipe.createdAt
+			: new Date().toISOString(),
 		isUserRecipe: true,
 	};
 }
@@ -258,6 +261,7 @@ function parseTextRecipe(block) {
 		originalSourceUrl: fields['original source url'],
 		attribution: fields.attribution,
 		id: fields.id,
+		createdAt: fields['created at'],
 		ingredients,
 		steps,
 	});
@@ -295,11 +299,11 @@ function oneLine(value) {
 }
 
 export function exportRecipesJson(recipes) {
-	return JSON.stringify({ format: 'gather-recipes', version: 1, recipes }, null, 2);
+	return JSON.stringify({ format: 'gather-recipes', version: 1, recipes: recipes.map(normalizeRecipe) }, null, 2);
 }
 
 export function exportRecipesText(recipes) {
-	return recipes
+	return recipes.map(normalizeRecipe)
 		.map((recipe) =>
 			[
 				'GATHER RECIPE TEXT V1',
@@ -315,6 +319,7 @@ export function exportRecipesText(recipes) {
 				`Original source URL: ${oneLine(recipe.originalSourceUrl)}`,
 				`Attribution: ${oneLine(recipe.attribution)}`,
 				`ID: ${oneLine(recipe.id)}`,
+				`Created at: ${oneLine(recipe.createdAt)}`,
 				'Ingredients:',
 				...recipe.ingredients.map((ingredient) => `- ${oneLine(ingredient)}`),
 				'Instructions:',
@@ -323,6 +328,44 @@ export function exportRecipesText(recipes) {
 			].join('\n'),
 		)
 		.join(`\n${TEXT_SEPARATOR}\n`);
+}
+
+function recipeIdentity(recipe) {
+	const normalizeText = (value) => String(value ?? '').trim().replace(/\s+/g, ' ').toLocaleLowerCase();
+	return JSON.stringify({
+		title: normalizeText(recipe.title),
+		category: normalizeText(recipe.category),
+		time: recipe.time ?? null,
+		servings: normalizeText(recipe.servings),
+		difficulty: normalizeText(recipe.difficulty),
+		ingredients: (recipe.ingredients || []).map(normalizeText),
+		image: normalizeText(recipe.image),
+		description: normalizeText(recipe.description),
+		author: normalizeText(recipe.author),
+		steps: (recipe.steps || []).map(normalizeText),
+		source: normalizeText(recipe.source),
+		sourceUrl: normalizeText(recipe.sourceUrl),
+		originalSourceUrl: normalizeText(recipe.originalSourceUrl),
+		attribution: normalizeText(recipe.attribution),
+	});
+}
+
+export function filterDuplicateRecipes(existingRecipes, importedRecipes) {
+	const knownRecipes = new Set(existingRecipes.map(recipeIdentity));
+	const recipesToAdd = [];
+	const duplicateTitles = [];
+
+	importedRecipes.forEach((recipe) => {
+		const identity = recipeIdentity(recipe);
+		if (knownRecipes.has(identity)) {
+			duplicateTitles.push(recipe.title);
+			return;
+		}
+		knownRecipes.add(identity);
+		recipesToAdd.push(recipe);
+	});
+
+	return { recipesToAdd, duplicateTitles };
 }
 
 export { normalizeRecipe };

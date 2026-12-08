@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
 	FileDown,
 	FileUp,
@@ -11,12 +11,13 @@ import {
 } from 'lucide-react';
 import Pagination from './Pagination';
 import {
-	appendImportedNotes,
 	createNoteId,
 	exportNotesJson,
 	exportNotesText,
+	filterDuplicateNotes,
 	parseNotesFile,
 } from '../../utils/noteFiles';
+import { formatAbsoluteDateTime } from '../../utils/recipeDisplay';
 
 function downloadFile(filename, type, contents) {
 	const url = URL.createObjectURL(new Blob([contents], { type }));
@@ -53,6 +54,18 @@ export default function NoteLibrary({ notes, onSave, onDelete, onImport }) {
 	const [message, setMessage] = useState(null);
 	const fileInput = useRef(null);
 	const noteListRef = useRef(null);
+	useEffect(() => {
+		if (!viewNote) return undefined;
+		const previousBodyOverflow = document.body.style.overflow;
+		const previousRootOverflow = document.documentElement.style.overflow;
+		document.body.style.overflow = 'hidden';
+		document.documentElement.style.overflow = 'hidden';
+
+		return () => {
+			document.body.style.overflow = previousBodyOverflow;
+			document.documentElement.style.overflow = previousRootOverflow;
+		};
+	}, [viewNote]);
 	const filteredNotes = notes.filter((note) => (
 		`${note.title} ${note.content}`.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
 	));
@@ -117,7 +130,7 @@ export default function NoteLibrary({ notes, onSave, onDelete, onImport }) {
 			downloadFile(
 				noteExportFilename(note.title, isJson ? 'json' : 'txt'),
 				isJson ? 'application/json' : 'text/plain;charset=utf-8',
-				isJson ? JSON.stringify(note, null, 2) : `${note.title}\n\n${note.content}\n`,
+				isJson ? exportNotesJson([note]) : exportNotesText([note]),
 			);
 		} catch (error) {
 			setMessage({ type: 'error', text: error.message || 'The note could not be exported.' });
@@ -144,8 +157,14 @@ export default function NoteLibrary({ notes, onSave, onDelete, onImport }) {
 		try {
 			if (file.size > 5 * 1024 * 1024) throw new Error('Notes files must be 5 MB or smaller.');
 			const imported = parseNotesFile(await file.text(), file.name);
-			onImport(imported);
-			setMessage({ type: 'success', text: `Added ${imported.length} note${imported.length === 1 ? '' : 's'} to your notes on this device.` });
+			const { notesToAdd, duplicateTitles } = filterDuplicateNotes(notes, imported);
+			if (notesToAdd.length) onImport(notesToAdd);
+			setMessage(duplicateTitles.length
+				? {
+					type: 'warning',
+					text: `${notesToAdd.length ? `Added ${notesToAdd.length} note${notesToAdd.length === 1 ? '' : 's'}. ` : 'No notes added. '}Skipped identical duplicate${duplicateTitles.length === 1 ? '' : 's'}: ${duplicateTitles.join(', ')}.`,
+				}
+				: { type: 'success', text: `Added ${notesToAdd.length} note${notesToAdd.length === 1 ? '' : 's'} to your notes on this device.` });
 		} catch (error) {
 			setMessage({ type: 'error', text: error.message || 'The notes could not be imported.' });
 		} finally {
@@ -227,13 +246,14 @@ export default function NoteLibrary({ notes, onSave, onDelete, onImport }) {
 						/>
 					</label>
 					{filteredNotes.length ? (
-						<div className="saved-recipe-list" ref={noteListRef}>
+						<div aria-label="Saved notes list" className="saved-recipe-list" ref={noteListRef} tabIndex={0}>
 							{visibleNotes.map((note) => (
 								<article className="saved-recipe" key={note.id}>
 									<div className="saved-recipe-photo note-list-icon"><Notebook size={18} /></div>
 									<div className="saved-recipe-copy">
 										<h3>{note.title}</h3>
 										<p className="note-card-excerpt">{note.content}</p>
+										<span className="note-card-created">Created on {formatAbsoluteDateTime(note.createdAt)}</span>
 										<div className="saved-recipe-actions">
 											<button onClick={() => setViewNote(note)} type="button">View</button>
 											<button aria-label={`Edit ${note.title}`} onClick={() => editNote(note)} type="button"><Pencil size={13} /> Edit</button>

@@ -1,6 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatCookingTime, stripIngredientMeasurement } from './recipeDisplay.js';
+import { formatAbsoluteDateTime, formatCookingTime, stripIngredientMeasurement } from './recipeDisplay.js';
+
+test('formats absolute timestamps with date, year, and time', () => {
+	const localTimestamp = new Date(2026, 11, 6, 6, 17).toISOString();
+	const formatted = formatAbsoluteDateTime(localTimestamp);
+
+	assert.match(formatted, /^Dec 6, 2026, \d{1,2}:17 [AP]M$/);
+	assert.equal(formatAbsoluteDateTime('not-a-date'), '');
+});
 
 test('formats cooking times as hours and minutes when needed', () => {
 	assert.equal(formatCookingTime(90), '1 hr 30 mins');

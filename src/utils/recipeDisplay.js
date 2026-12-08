@@ -5,6 +5,22 @@ const MEASUREMENT_PREFIX = new RegExp(
 	`^\\s*((?:about\\s+)?${MEASUREMENT_NUMBER}(?:\\s*(?:[-–]|to)\\s*${MEASUREMENT_NUMBER})?(?:(?:\\s*\\(${MEASUREMENT_ABBREVIATION}\\)(?:\\s+${MEASUREMENT_UNIT}\\b)?)|(?:\\s+${MEASUREMENT_UNIT}\\b))?(?:\\s*\\([^)]*\\))?)(?:\\s+of)?\\s+(.+)$`,
 	'i',
 );
+const ABSOLUTE_DATE_FORMAT = new Intl.DateTimeFormat('en-US', {
+	month: 'short',
+	day: 'numeric',
+	year: 'numeric',
+});
+const ABSOLUTE_TIME_FORMAT = new Intl.DateTimeFormat('en-US', {
+	hour: 'numeric',
+	minute: '2-digit',
+});
+
+export function formatAbsoluteDateTime(value) {
+	if (typeof value !== 'string') return '';
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime())) return '';
+	return `${ABSOLUTE_DATE_FORMAT.format(date)}, ${ABSOLUTE_TIME_FORMAT.format(date)}`;
+}
 
 export function formatCookingTime(minutes) {
 	const totalMinutes = Number(minutes);

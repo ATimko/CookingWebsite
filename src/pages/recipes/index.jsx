@@ -273,7 +273,19 @@ function readUserRecipes() {
 		const saved = window.localStorage.getItem(USER_RECIPE_STORE_KEY);
 		if (!saved) return [];
 		const parsed = JSON.parse(saved);
-		return Array.isArray(parsed) && !parsed.length ? [] : parseRecipeFile(saved);
+		const savedRecipes = Array.isArray(parsed) ? parsed : parsed?.recipes;
+		if (Array.isArray(savedRecipes) && !savedRecipes.length) return [];
+		const recipes = parseRecipeFile(saved);
+		if (Array.isArray(savedRecipes) && savedRecipes.some((recipe) => (
+			typeof recipe?.createdAt !== 'string' || Number.isNaN(Date.parse(recipe.createdAt))
+		))) {
+			try {
+				window.localStorage.setItem(USER_RECIPE_STORE_KEY, JSON.stringify(recipes));
+			} catch (error) {
+				console.error('Unable to migrate saved recipe creation dates.', error);
+			}
+		}
+		return recipes;
 	} catch (error) {
 		console.error('Unable to load saved personal recipes.', error);
 		return [];

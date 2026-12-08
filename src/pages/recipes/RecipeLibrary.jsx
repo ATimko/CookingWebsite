@@ -8,6 +8,7 @@ import {
 	FileUp,
 	Globe2,
 	ImagePlus,
+	Menu,
 	Pencil,
 	Plus,
 	Save,
@@ -20,12 +21,13 @@ import {
 import {
 	exportRecipesJson,
 	exportRecipesText,
+	filterDuplicateRecipes,
 	getRecipeImageSrc,
 	normalizeRecipe,
 	parseRecipeFile,
 	parsePastedRecipeText,
 } from '../../utils/recipeFiles';
-import { formatCookingTime } from '../../utils/recipeDisplay';
+import { formatAbsoluteDateTime, formatCookingTime } from '../../utils/recipeDisplay';
 import Pagination from './Pagination';
 
 const MAX_UPLOAD_FILE_BYTES = 20 * 1024 * 1024;
@@ -50,6 +52,7 @@ const MEASUREMENT_UNITS = [
 	'(qt) Quart',
 	'(gal) Gallon',
 ];
+const UNITS_WITH_OPTIONAL_QUANTITY = new Set(['Dash', 'Pinch']);
 const FRACTION_SHORTCUTS = ['3/4', '1/2', '1/3', '1/4', '1/8', '1/16'];
 const QUANTITY_PATTERN_SOURCE = String.raw`(?:(?:\d+(?:\.\d+)?|\.\d+)\s+\d+\/\d+|\d+(?:\.\d+)?|\.\d+|\d+\/\d+)`;
 const QUANTITY_PATTERN = new RegExp(`^${QUANTITY_PATTERN_SOURCE}$`);
@@ -91,12 +94,16 @@ const MEASUREMENT_UNIT_LABELS = {
 	gal: '(gal) Gallon',
 };
 
+let nextDraftRowId = 0;
+
 function createIngredientDraft(ingredient = '') {
-	return { quantity: '', unit: '', name: ingredient };
+	nextDraftRowId += 1;
+	return { id: `draft-row-${nextDraftRowId}`, quantity: '', unit: '', name: ingredient };
 }
 
 function createInstructionDraft(text = '') {
-	return { text };
+	nextDraftRowId += 1;
+	return { id: `draft-row-${nextDraftRowId}`, text };
 }
 
 function createEmptyDraft() {
@@ -149,12 +156,20 @@ function applyFractionShortcut(quantity, fraction) {
 function parseIngredientLine(value) {
 	const line = value.trim();
 	const quantityMatch = line.match(QUANTITY_LINE_PATTERN);
-	if (!quantityMatch) return createIngredientDraft(line);
+	if (!quantityMatch) {
+		const unitMatch = line.match(MEASUREMENT_UNIT_PATTERN);
+		const matchedUnit = unitMatch?.[1].toLowerCase().replace(/es$/, '').replace(/s$/, '');
+		const unit = matchedUnit ? MEASUREMENT_UNIT_LABELS[matchedUnit] : '';
+		if (unit && UNITS_WITH_OPTIONAL_QUANTITY.has(unit)) {
+			return { ...createIngredientDraft(), unit, name: unitMatch[2] || '' };
+		}
+		return createIngredientDraft(line);
+	}
 
 	const quantity = quantityMatch[1];
 	const remainder = quantityMatch[2] || '';
 	const unitMatch = remainder.match(MEASUREMENT_UNIT_PATTERN);
-	const matchedUnit = unitMatch?.[1].toLowerCase().replace(/s$/, '');
+	const matchedUnit = unitMatch?.[1].toLowerCase().replace(/es$/, '').replace(/s$/, '');
 	const unit = matchedUnit ? MEASUREMENT_UNIT_LABELS[matchedUnit] : '';
 
 	return {
@@ -182,7 +197,7 @@ function ingredientRowsToStrings(rows) {
 			if (Number.isNaN(quantityValue)) {
 				throw new Error('Ingredient quantities must be numbers or fractions, such as 1, 0.5, or 3/4.');
 			}
-			if (row.unit && quantityValue === null) {
+			if (row.unit && quantityValue === null && !UNITS_WITH_OPTIONAL_QUANTITY.has(row.unit)) {
 				throw new Error('Enter a quantity before selecting a measurement.');
 			}
 			if (!row.name) {
@@ -416,12 +431,16 @@ export default function RecipeLibrary({
 	const [savedRecipeSearch, setSavedRecipeSearch] = useState('');
 	const [pendingRecipeImport, setPendingRecipeImport] = useState(null);
 	const [recipeToDelete, setRecipeToDelete] = useState(null);
+	const [editorRowToDelete, setEditorRowToDelete] = useState(null);
+	const [draggedIngredientIndex, setDraggedIngredientIndex] = useState(null);
+	const [draggedInstructionIndex, setDraggedInstructionIndex] = useState(null);
 	const [unsavedWarningAction, setUnsavedWarningAction] = useState('');
 	const [saveHighlightRequest, setSaveHighlightRequest] = useState(0);
 	const [isSaveButtonHighlighted, setIsSaveButtonHighlighted] = useState(false);
 	const [isParsing, setIsParsing] = useState(false);
 	const [isProcessingImage, setIsProcessingImage] = useState(false);
 	const [isDraggingImage, setIsDraggingImage] = useState(false);
+	const [isImageDeleteConfirmationOpen, setIsImageDeleteConfirmationOpen] = useState(false);
 	const [hasAttemptedSubmit, setHasAttemptedSubmit] = useState(false);
 	const [message, setMessage] = useState(null);
 	const fileInput = useRef(null);
@@ -540,13 +559,17 @@ export default function RecipeLibrary({
 	};
 	const removeIngredient = (index) => {
 		const ingredientToRemove = draft.ingredients[index];
-		if (ingredientToRemove && (ingredientToRemove.quantity.trim() || ingredientToRemove.unit || ingredientToRemove.name.trim())) {
-			setIsDraftDirty(true);
-		}
+		if (!ingredientToRemove) return;
+		if (
+			draft.ingredients.length === 1
+			&& !ingredientToRemove.quantity.trim()
+			&& !ingredientToRemove.unit
+			&& !ingredientToRemove.name.trim()
+		) return;
+		setIsDraftDirty(true);
 		setDraft((current) => {
+			if (!current.ingredients[index]) return current;
 			if (current.ingredients.length === 1) {
-				const ingredient = current.ingredients[0];
-				if (!ingredient.quantity.trim() && !ingredient.unit && !ingredient.name.trim()) return current;
 				return { ...current, ingredients: [createIngredientDraft()] };
 			}
 
@@ -554,14 +577,33 @@ export default function RecipeLibrary({
 		});
 	};
 	const removeInstruction = (index) => {
-		if (draft.instructions[index]?.text.trim()) setIsDraftDirty(true);
+		const instructionToRemove = draft.instructions[index];
+		if (!instructionToRemove) return;
+		if (draft.instructions.length === 1 && !instructionToRemove.text.trim()) return;
+		setIsDraftDirty(true);
 		setDraft((current) => {
+			if (!current.instructions[index]) return current;
 			if (current.instructions.length === 1) {
-				if (!current.instructions[0].text.trim()) return current;
 				return { ...current, instructions: [createInstructionDraft()] };
 			}
 			return { ...current, instructions: current.instructions.filter((_, instructionIndex) => instructionIndex !== index) };
 		});
+	};
+	const reorderDraftRows = (field, fromIndex, toIndex) => {
+		if (fromIndex === null || fromIndex === toIndex) return;
+		setIsDraftDirty(true);
+		setDraft((current) => {
+			const rows = [...current[field]];
+			const [movedRow] = rows.splice(fromIndex, 1);
+			rows.splice(toIndex, 0, movedRow);
+			return { ...current, [field]: rows };
+		});
+	};
+	const confirmEditorRowDelete = () => {
+		if (!editorRowToDelete) return;
+		if (editorRowToDelete.type === 'ingredient') removeIngredient(editorRowToDelete.index);
+		else removeInstruction(editorRowToDelete.index);
+		setEditorRowToDelete(null);
 	};
 
 	const processImageFile = async (file) => {
@@ -578,6 +620,11 @@ export default function RecipeLibrary({
 			setIsProcessingImage(false);
 			if (imageFileInput.current) imageFileInput.current.value = '';
 		}
+	};
+
+	const confirmDeleteImage = () => {
+		updateDraft('image', '');
+		setIsImageDeleteConfirmationOpen(false);
 	};
 
 	const dropImageFile = (event) => {
@@ -737,6 +784,7 @@ export default function RecipeLibrary({
 			const recipe = normalizeRecipe({
 				...draft,
 				id: editingId || undefined,
+				createdAt: recipes.find((item) => item.id === editingId)?.createdAt,
 				time: String(draft.time ?? '').trim() ? Number(draft.time) : null,
 				ingredients: ingredientRowsToStrings(draft.ingredients),
 				steps: draft.instructions.map((instruction) => instruction.text),
@@ -770,9 +818,15 @@ export default function RecipeLibrary({
 	};
 
 	const completeRecipeImport = (importedRecipes) => {
-		onImport(importedRecipes);
+		const { recipesToAdd, duplicateTitles } = filterDuplicateRecipes(recipes, importedRecipes);
+		if (recipesToAdd.length) onImport(recipesToAdd);
 		setSavedRecipePage(1);
-		setMessage({ type: 'success', text: `Added ${importedRecipes.length} recipe${importedRecipes.length === 1 ? '' : 's'} to your recipes on this device.` });
+		setMessage(duplicateTitles.length
+			? {
+				type: 'warning',
+				text: `${recipesToAdd.length ? `Added ${recipesToAdd.length} recipe${recipesToAdd.length === 1 ? '' : 's'}. ` : 'No recipes added. '}Skipped identical duplicate${duplicateTitles.length === 1 ? '' : 's'}: ${duplicateTitles.join(', ')}.`,
+			}
+			: { type: 'success', text: `Added ${recipesToAdd.length} recipe${recipesToAdd.length === 1 ? '' : 's'} to your recipes on this device.` });
 		setPendingRecipeImport(null);
 	};
 
@@ -948,7 +1002,18 @@ export default function RecipeLibrary({
 									</div>
 									<div className="image-upload-actions">
 										<button className="button-secondary" disabled={isProcessingImage} onClick={() => imageFileInput.current?.click()} type="button">Choose image</button>
-										{draft.image && <button className="button-secondary" disabled={isProcessingImage} onClick={() => updateDraft('image', '')} type="button">Remove</button>}
+										{draft.image && (
+											<button
+												aria-label="Delete recipe image"
+												className="button-secondary image-delete-button"
+												disabled={isProcessingImage}
+												onClick={() => setIsImageDeleteConfirmationOpen(true)}
+												title="Delete recipe image"
+												type="button"
+											>
+												<Trash2 aria-hidden="true" size={15} />
+											</button>
+										)}
 									</div>
 									<input
 										ref={imageFileInput}
@@ -964,25 +1029,35 @@ export default function RecipeLibrary({
 							</div>
 							<label className="library-field full-field"><span>Source URL (optional)</span><input onChange={(event) => updateDraft('sourceUrl', event.target.value)} placeholder="Link back to the original recipe" type="url" value={draft.sourceUrl} /></label>
 							<div className="recipe-list-editor full-field">
-								<div className="recipe-list-heading"><span>Ingredients *</span><small>Enter a quantity, choose a unit, and name the ingredient.</small></div>
+								<div className="recipe-list-heading"><span>Ingredients *</span><small>Enter a quantity, choose a unit, and name the ingredient. Dash and Pinch do not require a quantity.</small></div>
 								<div className="ingredient-editor-list">
 									{draft.ingredients.map((ingredient, index) => {
 										const hasQuantity = Boolean(ingredient.quantity.trim());
 										const hasMeasurement = Boolean(ingredient.unit);
+										const requiresQuantity = hasMeasurement && !UNITS_WITH_OPTIONAL_QUANTITY.has(ingredient.unit);
 										const requiresName = hasQuantity || hasMeasurement || (!hasAnyIngredient && index === 0);
 										const quantityIsInvalid = hasQuantity && Number.isNaN(parseQuantityValue(ingredient.quantity));
 										const hasRowError = hasAttemptedSubmit && (
 											quantityIsInvalid
-											|| (hasMeasurement && !hasQuantity)
+											|| (requiresQuantity && !hasQuantity)
 											|| (requiresName && !ingredient.name.trim())
 										);
 
 										return (
-										<div className={`ingredient-editor-row ${hasRowError ? 'has-validation-error' : ''}`} key={`ingredient-${index}`}>
+										<div
+											className={`ingredient-editor-row ${hasRowError ? 'has-validation-error' : ''}`}
+											key={ingredient.id}
+											onDragOver={(event) => event.preventDefault()}
+											onDrop={(event) => {
+												event.preventDefault();
+												reorderDraftRows('ingredients', draggedIngredientIndex, index);
+												setDraggedIngredientIndex(null);
+											}}
+										>
 											<input
 												aria-label={`Ingredient ${index + 1} quantity`}
 												aria-invalid={Boolean(
-													(hasAttemptedSubmit && hasMeasurement && !hasQuantity)
+													(hasAttemptedSubmit && requiresQuantity && !hasQuantity)
 													|| quantityIsInvalid,
 												)}
 												className="editor-control"
@@ -1000,7 +1075,7 @@ export default function RecipeLibrary({
 												onPaste={(event) => event.preventDefault()}
 												pattern={QUANTITY_PATTERN_SOURCE}
 												placeholder="qty"
-												required={hasMeasurement}
+												required={requiresQuantity}
 												title="Enter a number, decimal, fraction, or mixed fraction."
 												value={ingredient.quantity}
 											/>
@@ -1020,9 +1095,27 @@ export default function RecipeLibrary({
 												value={ingredient.name}
 											/>
 											<button
+												aria-label={`Drag to reorder ingredient ${index + 1}`}
+												className="editor-drag-handle"
+												draggable
+												onDragStart={(event) => {
+													event.dataTransfer.effectAllowed = 'move';
+													event.dataTransfer.setData('text/plain', String(index));
+													setDraggedIngredientIndex(index);
+												}}
+												onDragEnd={() => setDraggedIngredientIndex(null)}
+												type="button"
+											>
+												<Menu size={16} />
+											</button>
+											<button
 												aria-label={`Remove ingredient ${index + 1}`}
 												className="editor-remove-button"
-												onClick={() => removeIngredient(index)}
+												disabled={draft.ingredients.length === 1 && !ingredient.quantity.trim() && !ingredient.unit && !ingredient.name.trim()}
+												onClick={() => {
+													const preview = [ingredient.quantity.trim(), ingredient.unit, ingredient.name.trim()].filter(Boolean).join(' ') || 'No ingredient details entered.';
+													setEditorRowToDelete({ type: 'ingredient', index, preview });
+												}}
 												type="button"
 											>
 												<Trash2 size={16} />
@@ -1053,7 +1146,17 @@ export default function RecipeLibrary({
 										const instructionIsMissing = requiresInstruction && !instruction.text.trim();
 
 										return (
-										<div className={`instruction-editor-row ${hasAttemptedSubmit && instructionIsMissing ? 'has-validation-error' : ''}`} key={`instruction-${index}`}>
+										<div
+											className={`instruction-editor-row ${hasAttemptedSubmit && instructionIsMissing ? 'has-validation-error' : ''}`}
+											key={instruction.id}
+											onDragOver={(event) => event.preventDefault()}
+											onDrop={(event) => {
+												event.preventDefault();
+												reorderDraftRows('instructions', draggedInstructionIndex, index);
+												setDraggedInstructionIndex(null);
+											}}
+										>
+											<span aria-hidden="true" className="instruction-step-number">{index + 1}.</span>
 											<textarea
 												aria-label={`Instruction ${index + 1}`}
 												aria-invalid={Boolean(hasAttemptedSubmit && instructionIsMissing)}
@@ -1065,9 +1168,30 @@ export default function RecipeLibrary({
 												value={instruction.text}
 											/>
 											<button
+												aria-label={`Drag to reorder step ${index + 1}`}
+												className="editor-drag-handle"
+												draggable
+												onDragStart={(event) => {
+													event.dataTransfer.effectAllowed = 'move';
+													event.dataTransfer.setData('text/plain', String(index));
+													setDraggedInstructionIndex(index);
+												}}
+												onDragEnd={() => setDraggedInstructionIndex(null)}
+												type="button"
+											>
+												<Menu size={16} />
+											</button>
+											<button
 												aria-label={`Remove instruction ${index + 1}`}
 												className="editor-remove-button"
-												onClick={() => removeInstruction(index)}
+												disabled={draft.instructions.length === 1 && !instruction.text.trim()}
+												onClick={() => {
+													setEditorRowToDelete({
+														type: 'instruction',
+														index,
+														preview: instruction.text.trim() || 'No step details entered.',
+													});
+												}}
 												type="button"
 											>
 												<Trash2 size={16} />
@@ -1106,10 +1230,10 @@ export default function RecipeLibrary({
 							value={savedRecipeSearch}
 						/>
 					</label>
-					{recipes.length && filteredSavedRecipes.length ? <div className="saved-recipe-list" ref={savedRecipeListRef}>{visibleSavedRecipes.map((recipe) => (
+					{recipes.length && filteredSavedRecipes.length ? 					<div aria-label="Saved recipes list" className="saved-recipe-list" ref={savedRecipeListRef} tabIndex={0}>{visibleSavedRecipes.map((recipe) => (
 						<article className="saved-recipe" key={recipe.id}>
 							<div className="saved-recipe-photo">{recipe.image ? <img alt="" loading="lazy" src={getRecipeImageSrc(recipe.image, true)} /> : <Utensils size={17} />}</div>
-							<div className="saved-recipe-copy"><h3>{recipe.title}</h3><span>{recipe.category} · {recipe.ingredients.length} ingredients</span><div className="saved-recipe-actions"><button onClick={() => onView(recipe)} type="button">View</button><button aria-label={`Edit ${recipe.title}`} onClick={() => editRecipe(recipe)} type="button"><Pencil size={13} /> Edit</button><button aria-label={`Export ${recipe.title} as JSON`} className="saved-recipe-export" onClick={() => exportRecipe(recipe, 'json')} type="button"><FileDown size={13} /> JSON</button><button aria-label={`Export ${recipe.title} as text`} className="saved-recipe-export" onClick={() => exportRecipe(recipe, 'text')} type="button"><FileDown size={13} /> Text</button><button aria-label={`Delete ${recipe.title}`} className="saved-recipe-delete" onClick={() => removeRecipe(recipe)} type="button"><Trash2 size={13} /> Delete</button></div></div>
+							<div className="saved-recipe-copy"><h3>{recipe.title}</h3><span>{recipe.category} · {recipe.ingredients.length} ingredients · Created on {formatAbsoluteDateTime(recipe.createdAt)}</span><div className="saved-recipe-actions"><button onClick={() => onView(recipe)} type="button">View</button><button aria-label={`Edit ${recipe.title}`} onClick={() => editRecipe(recipe)} type="button"><Pencil size={13} /> Edit</button><button aria-label={`Export ${recipe.title} as JSON`} className="saved-recipe-export" onClick={() => exportRecipe(recipe, 'json')} type="button"><FileDown size={13} /> JSON</button><button aria-label={`Export ${recipe.title} as text`} className="saved-recipe-export" onClick={() => exportRecipe(recipe, 'text')} type="button"><FileDown size={13} /> Text</button><button aria-label={`Delete ${recipe.title}`} className="saved-recipe-delete" onClick={() => removeRecipe(recipe)} type="button"><Trash2 size={13} /> Delete</button></div></div>
 						</article>
 					))}</div> : recipes.length ? <div className="saved-recipes-empty"><span>✳</span><p>No saved recipes match that search.</p><small>Try another title, category, or ingredient.</small></div> : <div className="saved-recipes-empty"><span>✳</span><p>Your personal recipes will show up here.</p><small>Add one above or import a backup file.</small></div>}
 					<Pagination
@@ -1142,6 +1266,36 @@ export default function RecipeLibrary({
 						<div className="unsaved-warning-actions">
 							<button className="button-primary delete-confirmation-yes" onClick={confirmRemoveRecipe} type="button">Yes</button>
 							<button className="button-secondary" onClick={() => setRecipeToDelete(null)} type="button">Cancel</button>
+						</div>
+					</section>
+				</div>
+			)}
+			{editorRowToDelete && (
+				<div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
+					if (event.target === event.currentTarget) setEditorRowToDelete(null);
+				}}>
+					<section aria-describedby="editor-row-delete-preview" aria-labelledby="editor-row-delete-title" aria-modal="true" className="help-dialog delete-confirmation-dialog" role="dialog">
+						<span className="eyebrow">DELETE {editorRowToDelete.type === 'ingredient' ? 'INGREDIENT' : 'STEP'}</span>
+						<h2 id="editor-row-delete-title">Are you sure you want to delete this {editorRowToDelete.type === 'ingredient' ? 'ingredient' : 'step'}?</h2>
+						<p id="editor-row-delete-preview" className="editor-row-delete-preview">{editorRowToDelete.preview}</p>
+						<div className="unsaved-warning-actions">
+							<button className="button-primary delete-confirmation-yes" onClick={confirmEditorRowDelete} type="button">Delete</button>
+							<button className="button-secondary" onClick={() => setEditorRowToDelete(null)} type="button">Cancel</button>
+						</div>
+					</section>
+				</div>
+			)}
+			{isImageDeleteConfirmationOpen && (
+				<div className="dialog-backdrop" role="presentation" onMouseDown={(event) => {
+					if (event.target === event.currentTarget) setIsImageDeleteConfirmationOpen(false);
+				}}>
+					<section aria-describedby="image-delete-message" aria-labelledby="image-delete-title" aria-modal="true" className="help-dialog delete-confirmation-dialog" role="dialog">
+						<span className="eyebrow">DELETE IMAGE</span>
+						<h2 id="image-delete-title">Remove this recipe image?</h2>
+						<p id="image-delete-message">The image will be removed from this recipe. You can choose or drop another image afterward.</p>
+						<div className="unsaved-warning-actions">
+							<button className="button-primary delete-confirmation-yes" onClick={confirmDeleteImage} type="button">Delete image</button>
+							<button className="button-secondary" onClick={() => setIsImageDeleteConfirmationOpen(false)} type="button">Cancel</button>
 						</div>
 					</section>
 				</div>
