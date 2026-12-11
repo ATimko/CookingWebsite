@@ -210,7 +210,7 @@
 .saved-recipe-search input { width: 100%; min-width: 0; padding: 8px 0; border: 0; outline: 0; background: transparent; color: var(--ink); font-size: calc(10px * var(--reading-scale, 1)); }
 .gather-app .saved-recipe-search input:focus-visible { outline: 0; }
 .saved-recipe-search input::placeholder { color: #9da29a; }
-.saved-recipe-list { max-height: min(60vh, 720px); overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable; -webkit-overflow-scrolling: touch; }
+.saved-recipe-list { max-height: min(60vh, 720px); overflow-y: auto; scrollbar-gutter: stable; -webkit-overflow-scrolling: touch; }
 .saved-recipe { display: flex; gap: 11px; padding: 13px 0; border-bottom: 1px solid var(--line); }
 .saved-recipe-photo { flex: 0 0 56px; width: 56px; height: 56px; display: grid; place-items: center; overflow: hidden; border-radius: 4px; background: var(--green-pale); color: var(--green); }
 .saved-recipe-photo img { width: 100%; height: 100%; object-fit: cover; }

@@ -232,6 +232,19 @@ const RECIPES = [
 ];
 
 const CATEGORIES = ['Everything', 'Weeknight', 'Plant-based', 'One-pot', 'Quick & easy', 'Something sweet', 'Imported collection', 'My recipes'];
+const PAGE_NAV_TARGETS = {
+	Home: 'top',
+	Discover: 'discover',
+	Favorites: 'favorites',
+	'My recipes': 'my-recipes',
+	Notepad: 'notepad',
+	About: 'about',
+};
+
+function getInitialPage() {
+	const currentTarget = window.location.hash.slice(1);
+	return Object.keys(PAGE_NAV_TARGETS).find((page) => PAGE_NAV_TARGETS[page] === currentTarget) || 'Home';
+}
 const INGREDIENTS = [
 	'Tomato',
 	'Spinach',
@@ -315,7 +328,7 @@ function RecipeHome() {
 	const [favorites, setFavorites] = useState(() => new Set(readPreferences().favorites || []));
 	const [search, setSearch] = useState('');
 	const [category, setCategory] = useState('Everything');
-	const [activePage, setActivePage] = useState('Home');
+	const [activePage, setActivePage] = useState(getInitialPage);
 	const [hasUnsavedRecipe, setHasUnsavedRecipe] = useState(false);
 	const [pendingRecipeNavigation, setPendingRecipeNavigation] = useState(null);
 	const [navigationWarningRequest, setNavigationWarningRequest] = useState(0);
@@ -330,7 +343,10 @@ function RecipeHome() {
 	const [randomRecipe, setRandomRecipe] = useState(null);
 	const [randomRequest, setRandomRequest] = useState(0);
 	const [currentPage, setCurrentPage] = useState(1);
-	const [navigationRequest, setNavigationRequest] = useState(null);
+	const [navigationRequest, setNavigationRequest] = useState(() => {
+		const target = window.location.hash.slice(1);
+		return Object.values(PAGE_NAV_TARGETS).includes(target) ? { id: 0, target } : null;
+	});
 	const navigationRequestId = useRef(0);
 	const pageChangeScrollPending = useRef(false);
 	const settingsButtonRef = useRef(null);
@@ -495,7 +511,8 @@ function RecipeHome() {
 			setShowHelp(true);
 			return;
 		}
-		const target = page === 'Home' ? 'top' : page === 'About' ? 'about' : page === 'My recipes' ? 'my-recipes' : page === 'Notepad' ? 'notepad' : 'discover';
+		const target = PAGE_NAV_TARGETS[page];
+		window.history.replaceState(window.history.state, '', `#${target}`);
 		setNavigationRequest({ id: ++navigationRequestId.current, target });
 	};
 
@@ -693,7 +710,7 @@ function RecipeHome() {
 					<div><span className="stat-icon butter"><Coffee size={17} /></span><span><strong>Zero perfection</strong><small>Just really good food</small></span></div>
 				</section>
 
-				<section className="discover-section" id="discover">
+				<section className="discover-section" id={activePage === 'Favorites' ? 'favorites' : 'discover'}>
 					<div className="section-heading">
 					<div><span className="eyebrow"><span className="eyebrow-line" /> A GOOD PLACE TO START</span><h2>{activePage === 'Favorites' ? 'Your saved recipes' : 'What sounds good?'}</h2><p>{activePage === 'Favorites' ? 'All your keepers, right here.' : openRecipes.length ? 'Community recipes from Wikibooks, TheMealDB, and connected sources.' : 'A few favorites from our kitchen to yours.'}</p></div>
 						<button className="shuffle-button" onClick={chooseRandom} type="button"><Shuffle size={15} /> Pick for me</button>
@@ -710,7 +727,7 @@ function RecipeHome() {
 					<div className="recipe-grid">
 						{visibleRecipes.map((recipe, index) => <RecipeCard key={recipe.id} recipe={recipe} index={index} isFavorite={favorites.has(recipe.id)} isHighlighted={randomRecipe === recipe.id} onFavorite={toggleFavorite} onSelect={setSelectedRecipe} />)}
 					</div>
-					{recipes.length === 0 && <div className="empty-state"><span>🍋</span><h3>No recipes just yet</h3><p>Try a different search or ingredient combination.</p><button className="button-secondary" onClick={() => { resetRecipePage(); setSearch(''); setCategory('Everything'); setIncludeIngredients([]); setExcludeIngredients([]); setActivePage('Home'); }} type="button">Clear filters</button></div>}
+					{recipes.length === 0 && <div className="empty-state"><span>🍋</span><h3>No recipes just yet</h3><p>Try a different search or ingredient combination.</p><button className="button-secondary" onClick={() => { resetRecipePage(); setSearch(''); setCategory('Everything'); setIncludeIngredients([]); setExcludeIngredients([]); navigateToPage('Home'); }} type="button">Clear filters</button></div>}
 					{recipes.length > 0 && <div className="recipe-pagination">
 						<span className="recipe-page-summary">Showing {(displayedPage - 1) * RECIPES_PER_PAGE + 1}–{Math.min(displayedPage * RECIPES_PER_PAGE, recipes.length)} of {recipes.length} recipes</span>
 						<Pagination
