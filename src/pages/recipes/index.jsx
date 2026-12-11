@@ -240,11 +240,20 @@ const PAGE_NAV_TARGETS = {
 	Notepad: 'notepad',
 	About: 'about',
 };
+const DEFAULT_READING_SIZE = 20;
+const MIN_READING_SIZE = 14;
+const MAX_READING_SIZE = 27;
 
 function getInitialPage() {
 	const currentTarget = window.location.hash.slice(1);
 	return Object.keys(PAGE_NAV_TARGETS).find((page) => PAGE_NAV_TARGETS[page] === currentTarget) || 'Home';
 }
+
+function getReadingSize(textSize) {
+	if (typeof textSize !== 'number' || !Number.isFinite(textSize)) return DEFAULT_READING_SIZE;
+	return Math.min(MAX_READING_SIZE, Math.max(MIN_READING_SIZE, textSize));
+}
+
 const INGREDIENTS = [
 	'Tomato',
 	'Spinach',
@@ -274,10 +283,11 @@ const IMAGE_FALLBACK =
 function readPreferences() {
 	try {
 		const saved = window.localStorage.getItem(STORE_KEY);
-		return saved ? JSON.parse(saved) : {};
+		const preferences = saved ? JSON.parse(saved) : {};
+		return { ...preferences, textSize: getReadingSize(preferences.textSize) };
 	} catch (error) {
 		console.error('Unable to load saved kitchen preferences.', error);
-		return {};
+		return { textSize: DEFAULT_READING_SIZE };
 	}
 }
 
@@ -354,6 +364,7 @@ function RecipeHome() {
 	const [openRecipes, setOpenRecipes] = useState([]);
 	const [userRecipes, setUserRecipes] = useState(readUserRecipes);
 	const [userNotes, setUserNotes] = useState(readUserNotes);
+	const readingSize = getReadingSize(preferences.textSize);
 
 	useEffect(() => {
 		if (!showSettings) return undefined;
@@ -464,12 +475,17 @@ function RecipeHome() {
 		if (!navigationRequest) return undefined;
 
 		let cleanupTimer;
+		let initialScrollTimer;
+		let scrollFrameId;
 		const cleanup = () => {
 			window.clearTimeout(cleanupTimer);
+			window.clearTimeout(initialScrollTimer);
+			window.cancelAnimationFrame(scrollFrameId);
 			window.removeEventListener('wheel', cancelNavigationScroll);
 			window.removeEventListener('touchstart', cancelNavigationScroll);
 			window.removeEventListener('pointerdown', cancelScrollbarDrag);
 			window.removeEventListener('keydown', cancelOnScrollKey);
+			window.removeEventListener('load', scheduleInitialScroll);
 		};
 		const cancelNavigationScroll = () => {
 			cleanup();
@@ -483,19 +499,39 @@ function RecipeHome() {
 				cancelNavigationScroll();
 			}
 		};
+		const scrollToTarget = () => {
+			if (navigationRequest.target === 'top') {
+				window.scrollTo({ top: 0, behavior: navigationRequest.id === 0 ? 'auto' : 'smooth' });
+			} else {
+				document.getElementById(navigationRequest.target)?.scrollIntoView({
+					behavior: navigationRequest.id === 0 ? 'auto' : 'smooth',
+					block: 'start',
+				});
+			}
+			if (navigationRequest.id === 0) {
+				document.documentElement.removeAttribute('data-page-restore');
+				document.documentElement.removeAttribute('data-page-theme');
+			}
+			cleanupTimer = window.setTimeout(cleanup, 3000);
+		};
+		const scheduleInitialScroll = () => {
+			initialScrollTimer = window.setTimeout(() => {
+				scrollFrameId = window.requestAnimationFrame(scrollToTarget);
+			}, 250);
+		};
 
 		window.addEventListener('wheel', cancelNavigationScroll, { passive: true });
 		window.addEventListener('touchstart', cancelNavigationScroll, { passive: true });
 		window.addEventListener('pointerdown', cancelScrollbarDrag);
 		window.addEventListener('keydown', cancelOnScrollKey);
 
-		if (navigationRequest.target === 'top') {
-			window.scrollTo({ top: 0, behavior: 'smooth' });
+		if (navigationRequest.id === 0) {
+			if (document.readyState === 'complete') scheduleInitialScroll();
+			else window.addEventListener('load', scheduleInitialScroll, { once: true });
 		} else {
-			document.getElementById(navigationRequest.target)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+			scrollToTarget();
 		}
 
-		cleanupTimer = window.setTimeout(cleanup, 3000);
 		return cleanup;
 	}, [navigationRequest]);
 
@@ -604,8 +640,8 @@ function RecipeHome() {
 		<div
 			className={`gather-app ${preferences.darkMode ? 'is-dark' : ''}`}
 			style={{
-				'--reading-size': `${preferences.textSize || 16}px`,
-				'--reading-scale': (preferences.textSize || 16) / 16,
+				'--reading-size': `${readingSize}px`,
+				'--reading-scale': readingSize / 16,
 			}}
 		>
 			<header className="site-header">
@@ -649,7 +685,7 @@ function RecipeHome() {
 					<div className="settings-popover" ref={settingsPopoverRef}>
 						<div className="popover-heading"><span>Make yourself at home</span><button onClick={() => setShowSettings(false)} type="button" aria-label="Close settings"><X size={15} /></button></div>
 						<label className="setting-row"><span><Sun size={16} /> Dark mode</span><input type="checkbox" checked={Boolean(preferences.darkMode)} onChange={(event) => updatePreferences({ darkMode: event.target.checked })} /></label>
-						<label className="setting-slider"><span>Reading size <strong>{preferences.textSize || 16}px</strong></span><input aria-label="Reading text size" type="range" min="14" max="30" value={preferences.textSize || 16} onChange={(event) => updatePreferences({ textSize: Number(event.target.value) })} /></label>
+						<label className="setting-slider"><span>Reading size <strong>{readingSize}px</strong></span><input aria-label="Reading text size" type="range" min={MIN_READING_SIZE} max={MAX_READING_SIZE} value={readingSize} onChange={(event) => updatePreferences({ textSize: Number(event.target.value) })} /></label>
 						<label className="setting-row"><span><Utensils size={16} /> Show measurements</span><input type="checkbox" checked={preferences.showMeasurements !== false} onChange={(event) => updatePreferences({ showMeasurements: event.target.checked })} /></label>
 						<p className="settings-note">Your favorites and preferences stay on this device.</p>
 					</div>

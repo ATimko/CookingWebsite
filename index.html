@@ -6,6 +6,25 @@
 		<meta name="theme-color" content="#f8f7f2" />
 		<meta name="description" content="Find your next favorite recipe with a little help from your kitchen." />
 		<link rel="icon" type="image/x-icon" href="./src/assets/icons/favicon.ico" />
+		<script>
+			(() => {
+				if (!['discover', 'favorites', 'my-recipes', 'notepad', 'about'].includes(window.location.hash.slice(1))) return;
+				const root = document.documentElement;
+				root.dataset.pageRestore = 'pending';
+				try {
+					const preferences = window.localStorage.getItem('gather-kitchen-preferences') || '';
+					root.dataset.pageTheme = /"darkMode"\s*:\s*true/.test(preferences) ? 'dark' : 'light';
+				} catch (error) {
+					console.error('Unable to read the saved theme before page restore.', error);
+				}
+			})();
+		</script>
+		<style>
+			html[data-page-restore] { background: #fbfaf6; }
+			html[data-page-restore][data-page-theme='dark'] { background: #1d2722; }
+			html[data-page-restore] body { background: inherit; }
+			html[data-page-restore] #root { visibility: hidden; }
+		</style>
 		<title>Grassy — recipes for real life</title>
 	</head>
 	<body>
