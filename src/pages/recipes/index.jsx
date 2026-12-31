@@ -28,7 +28,12 @@ import NoteLibrary from './NoteLibrary';
 import Pagination from './Pagination';
 import TranslateControl from './TranslateControl';
 import { appendImportedRecipes, getRecipeImageSrc, parseRecipeFile } from '../../utils/recipeFiles';
-import { formatCookingTime, formatIngredient, stripIngredientMeasurement } from '../../utils/recipeDisplay';
+import {
+	formatCookingTime,
+	formatIngredient,
+	getFirstIncompleteStepIndex,
+	stripIngredientMeasurement,
+} from '../../utils/recipeDisplay';
 import { appendImportedNotes } from '../../utils/noteFiles';
 import './recipes.css';
 
@@ -352,6 +357,7 @@ function RecipeHome() {
 	const [excludeIngredients, setExcludeIngredients] = useState([]);
 	const [randomRecipe, setRandomRecipe] = useState(null);
 	const [randomRequest, setRandomRequest] = useState(0);
+	const [cookModeMessage, setCookModeMessage] = useState('');
 	const [currentPage, setCurrentPage] = useState(1);
 	const [navigationRequest, setNavigationRequest] = useState(() => {
 		const target = window.location.hash.slice(1);
@@ -361,6 +367,7 @@ function RecipeHome() {
 	const pageChangeScrollPending = useRef(false);
 	const settingsButtonRef = useRef(null);
 	const settingsPopoverRef = useRef(null);
+	const wakeLockRef = useRef(null);
 	const [openRecipes, setOpenRecipes] = useState([]);
 	const [userRecipes, setUserRecipes] = useState(readUserRecipes);
 	const [userNotes, setUserNotes] = useState(readUserNotes);
@@ -381,6 +388,54 @@ function RecipeHome() {
 		document.addEventListener('pointerdown', closeOnOutsidePointer);
 		return () => document.removeEventListener('pointerdown', closeOnOutsidePointer);
 	}, [showSettings]);
+
+	useEffect(() => {
+		if (!preferences.cookMode) {
+			setCookModeMessage('');
+			return undefined;
+		}
+
+		let isActive = true;
+		const requestWakeLock = async () => {
+			if (!isActive || document.visibilityState !== 'visible') return;
+			if (!('wakeLock' in navigator)) {
+				setCookModeMessage('Your browser does not support keeping the screen awake.');
+				return;
+			}
+
+			try {
+				const wakeLock = await navigator.wakeLock.request('screen');
+				if (!isActive) {
+					wakeLock.release().catch((error) => console.error('Unable to release the screen wake lock.', error));
+					return;
+				}
+				wakeLockRef.current = wakeLock;
+				setCookModeMessage('');
+			} catch (error) {
+				console.error('Unable to keep the screen awake.', error);
+				if (isActive) setCookModeMessage('Could not keep the screen awake. Check your browser or device settings.');
+			}
+		};
+		const handleVisibilityChange = () => {
+			if (document.visibilityState === 'visible' && (!wakeLockRef.current || wakeLockRef.current.released)) {
+				wakeLockRef.current = null;
+				requestWakeLock();
+			}
+		};
+
+		document.addEventListener('visibilitychange', handleVisibilityChange);
+		requestWakeLock();
+
+		return () => {
+			isActive = false;
+			document.removeEventListener('visibilitychange', handleVisibilityChange);
+			const wakeLock = wakeLockRef.current;
+			wakeLockRef.current = null;
+			if (wakeLock && !wakeLock.released) {
+				wakeLock.release().catch((error) => console.error('Unable to release the screen wake lock.', error));
+			}
+		};
+	}, [preferences.cookMode]);
 
 	useEffect(() => {
 		const updateBackToTopVisibility = () => setShowBackToTop(window.scrollY > 320);
@@ -687,6 +742,8 @@ function RecipeHome() {
 						<label className="setting-row"><span><Sun size={16} /> Dark mode</span><input type="checkbox" checked={Boolean(preferences.darkMode)} onChange={(event) => updatePreferences({ darkMode: event.target.checked })} /></label>
 						<label className="setting-slider"><span>Reading size <strong>{readingSize}px</strong></span><input aria-label="Reading text size" type="range" min={MIN_READING_SIZE} max={MAX_READING_SIZE} value={readingSize} onChange={(event) => updatePreferences({ textSize: Number(event.target.value) })} /></label>
 						<label className="setting-row"><span><Utensils size={16} /> Show measurements</span><input type="checkbox" checked={preferences.showMeasurements !== false} onChange={(event) => updatePreferences({ showMeasurements: event.target.checked })} /></label>
+						<label className="setting-row"><span><Utensils size={16} /> Cook Mode</span><input type="checkbox" checked={Boolean(preferences.cookMode)} onChange={(event) => updatePreferences({ cookMode: event.target.checked })} /></label>
+						{cookModeMessage && <p className="cook-mode-status" role="status">{cookModeMessage}</p>}
 						<p className="settings-note">Your favorites and preferences stay on this device.</p>
 					</div>
 				)}
@@ -793,7 +850,7 @@ function RecipeHome() {
 			<footer className="site-footer"><a className="brand footer-brand" href="#top"><span className="brand-mark"><Leaf size={17} /></span><span>grassy<span className="brand-period">.</span></span></a><span>Made with a little extra love. © 2026 Grassy Canteen</span><button onClick={() => document.getElementById('top')?.scrollIntoView({ behavior: 'smooth' })} type="button">Back to the top <ArrowDown size={14} className="rotate-arrow" /></button></footer>
 			{showBackToTop && <button aria-label="Scroll to top" className="back-to-top-button" onClick={() => setNavigationRequest({ id: ++navigationRequestId.current, target: 'top' })} type="button"><ArrowUp aria-hidden="true" size={20} /></button>}
 
-			{selectedRecipe && <RecipeDialog recipe={selectedRecipe} isFavorite={favorites.has(selectedRecipe.id)} showMeasurements={preferences.showMeasurements !== false} onFavorite={toggleFavorite} onClose={() => setSelectedRecipe(null)} />}
+			{selectedRecipe && <RecipeDialog recipe={selectedRecipe} isFavorite={favorites.has(selectedRecipe.id)} showMeasurements={preferences.showMeasurements !== false} cookModeEnabled={Boolean(preferences.cookMode)} cookModeMessage={cookModeMessage} onCookModeChange={(enabled) => updatePreferences({ cookMode: enabled })} onFavorite={toggleFavorite} onClose={() => setSelectedRecipe(null)} />}
 			{showFridge && <FridgeDialog includeIngredients={includeIngredients} excludeIngredients={excludeIngredients} onInclude={(item) => { resetRecipePage(); if (!includeIngredients.includes(item)) setExcludeIngredients((current) => current.filter((ingredient) => ingredient !== item)); toggleFridgeIngredient(item, includeIngredients, setIncludeIngredients); }} onExclude={(item) => { resetRecipePage(); if (!excludeIngredients.includes(item)) setIncludeIngredients((current) => current.filter((ingredient) => ingredient !== item)); toggleFridgeIngredient(item, excludeIngredients, setExcludeIngredients); }} onClose={() => setShowFridge(false)} />}
 			{showHelp && <HelpDialog onClose={() => setShowHelp(false)} />}
 		</div>
@@ -827,11 +884,21 @@ function RecipePhoto({ recipe, alt, loading }) {
 	return <img src={imageUrl} alt={alt} loading={loading} onError={(event) => { event.currentTarget.src = IMAGE_FALLBACK; }} />;
 }
 
-function RecipeDialog({ recipe, isFavorite, showMeasurements, onFavorite, onClose }) {
+function RecipeDialog({
+	recipe,
+	isFavorite,
+	showMeasurements,
+	cookModeEnabled,
+	cookModeMessage,
+	onCookModeChange,
+	onFavorite,
+	onClose,
+}) {
 	const [completedSteps, setCompletedSteps] = useState([]);
 	const [checkedIngredients, setCheckedIngredients] = useState([]);
 	const [showStory, setShowStory] = useState(false);
 	const progress = Math.round((completedSteps.length / recipe.steps.length) * 100);
+	const activeStepIndex = getFirstIncompleteStepIndex(recipe.steps.length, completedSteps);
 	const toggleStep = (index) => setCompletedSteps((current) => current.includes(index) ? current.filter((step) => step !== index) : [...current, index]);
 
 	useEffect(() => {
@@ -856,7 +923,7 @@ function RecipeDialog({ recipe, isFavorite, showMeasurements, onFavorite, onClos
 					<div className="dialog-meta"><span><Clock size={16} /> {recipe.time ? formatCookingTime(recipe.time) : 'Time varies'}</span><span><Utensils size={16} /> {recipe.servings ? `Serves ${recipe.servings}` : 'Servings vary'}</span>{recipe.featured ? <span><Sparkles size={15} /> Featured open recipe</span> : recipe.isUserRecipe ? <span><Sparkles size={15} /> Your recipe</span> : recipe.source ? <span><Sparkles size={15} /> {recipe.source}</span> : <span><Star size={15} fill="currentColor" /> {recipe.rating} ({recipe.reviews})</span>}</div>
 					<div className="recipe-detail-grid">
 						<div className="ingredients-panel"><div className="detail-heading"><h3>What you’ll need</h3><span>{recipe.ingredients.length} ingredients</span></div>{recipe.ingredients.map((ingredient, index) => { const name = formatIngredient(typeof ingredient === 'string' ? ingredient : ingredient.name); const displayName = showMeasurements ? name : stripIngredientMeasurement(name); return <label key={`${name}-${index}`} className={`ingredient-row ${checkedIngredients.includes(name) ? 'is-checked' : ''}`}><input type="checkbox" checked={checkedIngredients.includes(name)} onChange={() => setCheckedIngredients((current) => current.includes(name) ? current.filter((item) => item !== name) : [...current, name])} /><span>{displayName}</span></label>; })}<p className="ingredient-hint"><Check size={13} /> Tap an ingredient as you go</p></div>
-						<div className="steps-panel"><div className="detail-heading"><h3>Let’s make it</h3><span>{completedSteps.length} of {recipe.steps.length} done</span></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div>{recipe.steps.map((step, index) => <button key={step} className={`step-row ${completedSteps.includes(index) ? 'is-complete' : ''}`} onClick={() => toggleStep(index)} type="button"><span className="step-number">{completedSteps.includes(index) ? <Check size={15} /> : index + 1}</span><span>{step}</span></button>)}{progress === 100 && <div className="complete-message">You made it! Dinner is served. <span>♡</span></div>}</div>
+						<div className="steps-panel"><label className="cook-mode-card-toggle"><span><Utensils size={15} /> Cook Mode</span><input aria-label="Cook Mode" type="checkbox" checked={cookModeEnabled} onChange={(event) => onCookModeChange(event.target.checked)} /></label>{cookModeMessage && <p className="cook-mode-status" role="status">{cookModeMessage}</p>}<div className="detail-heading"><h3>Let’s make it</h3><span>{completedSteps.length} of {recipe.steps.length} done</span></div><div className="progress-track"><span style={{ width: `${progress}%` }} /></div>{recipe.steps.map((step, index) => <button key={step} aria-current={index === activeStepIndex ? 'step' : undefined} className={`step-row ${completedSteps.includes(index) ? 'is-complete' : ''} ${index === activeStepIndex ? 'is-active' : ''}`} onClick={() => toggleStep(index)} type="button"><span className="step-number">{completedSteps.includes(index) ? <Check size={15} /> : index + 1}</span><span>{step}</span></button>)}{progress === 100 && <div className="complete-message">You made it! Dinner is served. <span>♡</span></div>}</div>
 					</div>
 					<div className="author-note"><span className={`author-avatar avatar-${recipe.author.charCodeAt(0) % 3}`}>{recipe.source ? recipe.source[0] : recipe.author[0]}</span><span>{recipe.source ? <>Recipe data from <strong>{recipe.attribution || recipe.source}</strong><small>Imported from {recipe.source}</small></> : recipe.isUserRecipe ? <>Created by <strong>{recipe.author}</strong><small>Saved on this device</small></> : <>A recipe by <strong>{recipe.author}</strong><small>Home cook & enthusiastic taste-tester</small></>}</span>{!recipe.source && !recipe.isUserRecipe && <button onClick={() => setShowStory(!showStory)} type="button">{showStory ? 'Hide story' : 'A note from the cook'} <ChevronDown size={14} className={showStory ? 'turned' : ''} /></button>}</div>
 					{showStory && !recipe.source && !recipe.isUserRecipe && <p className="cook-story">“This is the kind of dinner I make when the day has been long and the fridge has a few odds and ends. It’s forgiving, cozy, and always better shared.”</p>}

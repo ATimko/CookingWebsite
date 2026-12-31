@@ -38,6 +38,11 @@ export function formatCookingTime(minutes) {
 	return parts.join(' ');
 }
 
+export function getFirstIncompleteStepIndex(stepCount, completedSteps) {
+	return Array.from({ length: stepCount }, (_step, index) => index)
+		.find((index) => !completedSteps.includes(index)) ?? -1;
+}
+
 function capitalizeIngredient(value) {
 	return value.replace(/^(\s*)([a-z])/i, (_match, spacing, firstLetter) => `${spacing}${firstLetter.toUpperCase()}`);
 }

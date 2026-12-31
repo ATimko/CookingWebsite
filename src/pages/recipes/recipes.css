@@ -69,6 +69,7 @@
 .setting-slider strong { color: var(--green); }
 .setting-slider input { width: 100%; accent-color: #567b60; }
 .settings-note { margin: 12px 0 0; font-size: calc(10px * var(--reading-scale, 1)); color: var(--muted); }
+.cook-mode-status { margin: 8px 0; color: var(--muted); font-size: calc(9px * var(--reading-scale, 1)); line-height: 1.45; }
 
 .recipe-library { padding: 48px 0 70px; scroll-margin-top: 90px; }
 .library-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 24px; }
@@ -437,6 +438,9 @@
 .detail-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
 .detail-heading h3 { margin: 0; color: var(--green-dark); font: 500 calc(18px * var(--reading-scale, 1)) 'Playfair Display', Georgia, serif; }
 .detail-heading > span { color: var(--muted); font-size: calc(9px * var(--reading-scale, 1)); }
+.cook-mode-card-toggle { min-height: 34px; display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; padding-bottom: 8px; border-bottom: 1px solid var(--line); color: var(--ink); cursor: pointer; font-size: calc(10px * var(--reading-scale, 1)); }
+.cook-mode-card-toggle span { display: flex; align-items: center; gap: 7px; }
+.cook-mode-card-toggle input { width: 15px; height: 15px; accent-color: #567b60; }
 .ingredient-row { min-height: 35px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--line); color: var(--ink); font-size: calc(10px * var(--reading-scale, 1)); cursor: pointer; }
 .ingredient-row input { width: 14px; height: 14px; margin: 0; accent-color: #628067; }
 .ingredient-row.is-checked > span { color: var(--muted); text-decoration: line-through; }
@@ -447,6 +451,7 @@
 .progress-track span { height: 100%; display: block; background: #68896a; border-radius: inherit; transition: width .2s ease; }
 .step-row { width: 100%; display: flex; align-items: flex-start; gap: 9px; padding: 8px 0; text-align: left; border: 0; background: transparent; color: var(--muted) !important; font-size: calc(10px * var(--reading-scale, 1)) !important; line-height: 1.55 !important; cursor: pointer; }
 .step-row:hover { color: var(--ink) !important; }
+.step-row.is-active { color: var(--ink) !important; font-weight: 600 !important; }
 .step-number { width: 22px; height: 22px; border: 1px solid #d6dfd1; border-radius: 50%; display: grid; place-items: center; flex: 0 0 22px; color: #628067; font-size: calc(9px * var(--reading-scale, 1)); }
 .is-dark .step-number { color: #fff; }
 .step-row.is-complete .step-number { border-color: #628067; background: #628067; color: white; }

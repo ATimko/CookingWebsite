@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatAbsoluteDateTime, formatCookingTime, stripIngredientMeasurement } from './recipeDisplay.js';
+import {
+	formatAbsoluteDateTime,
+	formatCookingTime,
+	getFirstIncompleteStepIndex,
+	stripIngredientMeasurement,
+} from './recipeDisplay.js';
 
 test('formats absolute timestamps with date, year, and time', () => {
 	const localTimestamp = new Date(2026, 11, 6, 6, 17).toISOString();
@@ -16,6 +21,12 @@ test('formats cooking times as hours and minutes when needed', () => {
 	assert.equal(formatCookingTime(120), '2 hrs');
 	assert.equal(formatCookingTime(1), '1 min');
 	assert.equal(formatCookingTime(45), '45 mins');
+});
+
+test('finds the first incomplete recipe step even when later steps are complete', () => {
+	assert.equal(getFirstIncompleteStepIndex(4, []), 0);
+	assert.equal(getFirstIncompleteStepIndex(4, [0, 2]), 1);
+	assert.equal(getFirstIncompleteStepIndex(4, [0, 1, 2, 3]), -1);
 });
 
 test('hides abbreviated and spelled-out measurement units in recipe views', () => {
