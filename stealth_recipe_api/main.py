@@ -11,12 +11,13 @@ from datetime import datetime
 from typing import Any
 from urllib.parse import urljoin, urlparse, urlunparse
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Response
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, HttpUrl
 from stealth_requests import StealthSession
 
 MAX_HTML_BYTES = 3 * 1024 * 1024
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
 MAX_REDIRECTS = 4
 TIMEOUT_SECONDS = 18
 REDIRECT_CODES = {301, 302, 303, 307, 308}
@@ -76,6 +77,38 @@ def _fetch_html(value: str) -> tuple[str, str]:
             encoding = getattr(response, "encoding", None) or "utf-8"
             return body.decode(encoding, errors="replace"), current
     raise ValueError("The recipe page could not be fetched.")
+
+
+def _fetch_image(value: str) -> tuple[bytes, str]:
+    current = value
+    with StealthSession() as session:
+        for redirect_count in range(MAX_REDIRECTS + 1):
+            _public_host(current)
+            response = session.get(
+                current,
+                timeout=TIMEOUT_SECONDS,
+                retry=1,
+                allow_redirects=False,
+                headers={"Accept": "image/avif,image/webp,image/png,image/jpeg,image/gif"},
+            )
+            if response.status_code in REDIRECT_CODES:
+                location = response.headers.get("location")
+                if not location:
+                    raise ValueError("The image server returned an invalid redirect.")
+                if redirect_count >= MAX_REDIRECTS:
+                    raise ValueError("The image server redirected too many times.")
+                current = urljoin(current, location)
+                continue
+            if response.status_code != 200:
+                raise ValueError(f"The image server returned HTTP {response.status_code}.")
+            content_type = response.headers.get("content-type", "").split(";", 1)[0].strip().lower()
+            if content_type not in {"image/avif", "image/gif", "image/jpeg", "image/png", "image/webp"}:
+                raise ValueError("The image URL did not return a supported image.")
+            body = response.content
+            if len(body) > MAX_IMAGE_BYTES:
+                raise ValueError("The recipe image is too large to load.")
+            return body, content_type
+    raise ValueError("The recipe image could not be fetched.")
 
 
 def _recipe_nodes(value: Any, output: list[dict[str, Any]]) -> None:
@@ -224,3 +257,23 @@ def import_recipe(payload: ParseRequest) -> dict[str, Any]:
         # Keep the browser response generic, but record the full traceback in Render logs.
         logging.exception("Unexpected recipe import failure (%s)", type(exc).__name__)
         raise HTTPException(status_code=502, detail="The recipe page could not be imported. Check the API service logs for the underlying error.") from exc
+
+
+@app.get("/api/recipes/image")
+def load_recipe_image(url: HttpUrl) -> Response:
+    try:
+        body, content_type = _fetch_image(str(url))
+        return Response(
+            content=body,
+            media_type=content_type,
+            headers={
+                "Cache-Control": "private, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+                "Cross-Origin-Resource-Policy": "cross-origin",
+            },
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except Exception as exc:
+        logging.exception("Unexpected recipe image failure (%s)", type(exc).__name__)
+        raise HTTPException(status_code=502, detail="The recipe image could not be loaded. Check the API service logs for the underlying error.") from exc

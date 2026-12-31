@@ -5,6 +5,7 @@ import {
 	exportRecipesJson,
 	exportRecipesText,
 	filterDuplicateRecipes,
+	getRecipeImageSrc,
 	parseRecipeFile,
 	parsePastedRecipeText,
 } from './recipeFiles.js';
@@ -96,6 +97,15 @@ test('rejects invalid URLs and recipes without ingredients or steps', () => {
 		() => parseRecipeFile(JSON.stringify([{ ...sample, steps: [] }])),
 		/needs at least one instruction step/,
 	);
+});
+
+test('routes saved recipe image URLs through the configured image proxy', () => {
+	const imageUrl = 'https://images.example/lemon.jpg?size=large';
+	assert.equal(
+		getRecipeImageSrc(imageUrl, true),
+		`/api/recipes/image?url=${encodeURIComponent(imageUrl)}`,
+	);
+	assert.equal(getRecipeImageSrc(imageUrl), imageUrl);
 });
 
 test('parses pasted recipe text into editable recipe fields', () => {

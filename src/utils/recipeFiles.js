@@ -67,7 +67,13 @@ export function getRecipeImageSrc(image, isUserRecipe = false) {
 		const imageData = parseRecipeImageData(image);
 		return imageData && imageData.byteLength <= MAX_IMAGE_DATA_BYTES ? image : '';
 	}
-	return isUserRecipe ? `/api/recipes/image?url=${encodeURIComponent(image)}` : image;
+	if (!isUserRecipe) return image;
+
+	const configuredParser = import.meta.env?.VITE_RECIPE_IMPORT_API_URL?.trim();
+	const imageEndpoint = configuredParser
+		? new URL('/api/recipes/image', configuredParser).toString()
+		: '/api/recipes/image';
+	return `${imageEndpoint}?url=${encodeURIComponent(image)}`;
 }
 
 function normalizeRecipe(recipe) {
